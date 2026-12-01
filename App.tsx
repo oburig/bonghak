@@ -5,6 +5,8 @@ import { Member, Match, MatchRecord, Position, ClubRole, PersonalStats } from '.
 import { INITIAL_MEMBERS } from './constants';
 import { TacticsBoard } from './components/TacticsBoard';
 import { MemberSelector } from './components/MemberSelector';
+import { MemberAvatar } from './components/MemberAvatar';
+import { PWAInstallButton, KakaoInAppBanner, PWAInstallModal, OfflineIndicator } from './components/PWAInstallUI';
 
 const getKSTDateString = () => {
   const now = new Date();
@@ -68,10 +70,14 @@ const App: React.FC = () => {
   const [showMemberForm, setShowMemberForm] = useState(false);
   const [selectedMatchDetail, setSelectedMatchDetail] = useState<Match | null>(null);
   const [statsSearch, setSearchTerm] = useState('');
+  const [memberSearch, setMemberSearch] = useState('');
   const [statsSort, setStatsSort] = useState<SortType>('points');
   const [statsYear, setStatsYear] = useState<string>('all');
   const [editingMember, setEditingMember] = useState<Partial<Member> | null>(null);
   const [editingMatchId, setEditingMatchId] = useState<string | null>(null);
+  const [matchFormError, setMatchFormError] = useState<string | null>(null);
+  const [memberFormError, setMemberFormError] = useState<string | null>(null);
+  const [showPWAGuideModal, setShowPWAGuideModal] = useState(false);
   
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -328,8 +334,18 @@ const App: React.FC = () => {
     }
   };
 
+  const filteredMembers = useMemo(() => {
+    if (!memberSearch.trim()) return members;
+    const q = memberSearch.trim().toLowerCase();
+    return members.filter(m => m.name.toLowerCase().includes(q) || m.phone.includes(q));
+  }, [members, memberSearch]);
+
   const handleSaveMatch = () => {
-    if (!newMatch.teamA?.length || !newMatch.teamB?.length) return alert("두 팀 모두 선수를 선택해주세요.");
+    if (!newMatch.teamA?.length || !newMatch.teamB?.length) {
+      setMatchFormError('두 팀 모두 선수를 최소 1명 이상 선택해주세요.');
+      return;
+    }
+    setMatchFormError(null);
     const isEdit = !!editingMatchId;
     const matchId = editingMatchId || Date.now().toString();
     const teamAIds = newMatch.teamA || [];
@@ -340,7 +356,6 @@ const App: React.FC = () => {
       goals: r.goals, assists: r.assists, ownGoals: r.ownGoals || 0, isMvp: r.isMvp
     }));
     
-    // 사진 데이터(newMatch.photo)가 포함되어 있는지 확실히 확인
     const photoData = String(newMatch.photo || '');
 
     const payload = {
@@ -380,10 +395,14 @@ const App: React.FC = () => {
   };
 
   const handleSaveMember = () => {
-    if (!editingMember?.name || !editingMember?.phone) return alert("이름과 전화번호를 입력해주세요.");
+    if (!editingMember?.name?.trim() || !editingMember?.phone?.trim()) {
+      setMemberFormError('이름과 전화번호를 입력해주세요.');
+      return;
+    }
+    setMemberFormError(null);
     const isNew = !editingMember.id;
     const memberId = editingMember.id || `mem-${Date.now()}`;
-    const row = [memberId, editingMember.name, editingMember.phone, editingMember.position || Position.MF, editingMember.photo || `https://picsum.photos/seed/${memberId}/200`, editingMember.clubRole || ClubRole.MEMBER];
+    const row = [memberId, editingMember.name.trim(), editingMember.phone.trim(), editingMember.position || Position.MF, editingMember.photo || '', editingMember.clubRole || ClubRole.MEMBER];
     syncToSheet({ type: 'Members', action: isNew ? 'add' : 'update', id: memberId, row });
     setShowMemberForm(false); setEditingMember(null);
   };
@@ -446,7 +465,7 @@ const App: React.FC = () => {
     return (
       <div key={id} className={`flex items-center gap-2 p-3 rounded-xl border ${bgColor} ${borderColor} shadow-sm transition-all`}>
         <div className="flex items-center gap-2 flex-1 min-w-0">
-          <img src={m.photo} className="w-6 h-6 rounded-full object-cover border border-white/50" />
+          <MemberAvatar src={m.photo} name={m.name} className="w-7 h-7 rounded-full border border-white/50" />
           <span className={`text-xs font-bold truncate ${textColor}`}>{m.name}</span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -492,25 +511,27 @@ const App: React.FC = () => {
     const teamBOwnGoals = match.records.filter(r => match.teamB.includes(r.memberId) && r.ownGoals > 0).sort((a,b) => b.ownGoals - a.ownGoals);
 
     return (
-      <div className="fixed inset-0 bg-black/60 z-[60] flex flex-col p-4 backdrop-blur-sm animate-in fade-in duration-200">
-        <div className="bg-white rounded-3xl flex-1 flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
-          <div className="p-5 flex justify-between items-center border-b">
-            <div className="flex items-center gap-2"><Trophy className="w-5 h-5 text-yellow-500" /><h3 className="text-lg font-black text-[#073763]">경기 상세 리포트</h3></div>
-            <button onClick={onClose} className="p-2 bg-gray-100 rounded-full text-gray-500"><X className="w-5 h-5"/></button>
+      <div className="fixed inset-0 bg-black/60 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-6 backdrop-blur-sm">
+        <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+          <div className="p-4 sm:p-5 flex justify-between items-center border-b border-slate-100">
+            <div className="flex items-center gap-2"><Trophy className="w-5 h-5 text-yellow-500" /><h3 className="text-lg font-bold text-[#073763]">경기 상세 리포트</h3></div>
+            <button onClick={onClose} className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-slate-100 hover:bg-slate-200 rounded-full text-slate-500 transition-colors" aria-label="닫기"><X className="w-5 h-5"/></button>
           </div>
-          <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
             <div className="bg-[#073763] rounded-2xl p-6 text-white text-center">
-              <div className="text-[10px] font-bold opacity-60 mb-2">{formatKoreanDate(match.date)}</div>
+              <div className="text-xs font-semibold text-white/75 mb-2 tabular-nums">
+                {formatKoreanDate(match.date)} · {match.category} · {match.venue}
+              </div>
               <div className="flex justify-around items-center">
-                <div className="text-center"><div className="text-4xl font-black text-blue-300">{match.scoreA}</div><div className="text-xs font-bold mt-1 opacity-80">봉팀</div></div>
-                <div className="text-lg font-black opacity-30">VS</div>
-                <div className="text-center"><div className="text-4xl font-black text-red-300">{match.scoreB}</div><div className="text-xs font-bold mt-1 opacity-80">학팀</div></div>
+                <div className="text-center"><div className="text-4xl font-black text-blue-300 tabular-nums">{match.scoreA}</div><div className="text-xs font-bold mt-1 text-white/80">봉팀</div></div>
+                <div className="text-lg font-black text-white/30">VS</div>
+                <div className="text-center"><div className="text-4xl font-black text-red-300 tabular-nums">{match.scoreB}</div><div className="text-xs font-bold mt-1 text-white/80">학팀</div></div>
               </div>
             </div>
 
             {match.photo && (
-              <div className="rounded-2xl overflow-hidden border border-gray-100 shadow-sm">
-                <img src={match.photo} alt="경기 사진" className="w-full h-48 object-cover" />
+              <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-100">
+                <img src={match.photo} alt="경기 사진" referrerPolicy="no-referrer" className="w-full max-h-80 object-cover" />
               </div>
             )}
 
@@ -604,12 +625,12 @@ const App: React.FC = () => {
                   const m = members.find(mem => mem.id === id);
                   const record = match.records.find(r => r.memberId === id);
                   return m ? (
-                    <div key={id} className="flex items-center justify-between p-2 bg-blue-50/50 rounded-xl border border-blue-100 text-[10px] font-bold">
+                    <div key={id} className="flex items-center justify-between p-2.5 bg-blue-50/50 rounded-xl border border-blue-100 text-xs font-bold">
                       <div className="flex items-center gap-2 min-w-0">
-                        <img src={m.photo} className="w-6 h-6 rounded-full flex-shrink-0" />
+                        <MemberAvatar src={m.photo} name={m.name} className="w-6 h-6 rounded-full" />
                         <span className="truncate">{m.name}</span>
                       </div>
-                      <div className="flex gap-1 flex-shrink-0">
+                      <div className="flex gap-1.5 flex-shrink-0 tabular-nums">
                         {record?.goals ? <span className="text-blue-600">{record.goals}G</span> : null}
                         {record?.assists ? <span className="text-emerald-600">{record.assists}A</span> : null}
                       </div>
@@ -620,18 +641,18 @@ const App: React.FC = () => {
               <div className="space-y-3">
                 <div className="text-xs font-black text-red-600 px-1 border-b pb-2 flex justify-between">
                   <span>HAK TEAM</span>
-                  <span className="text-[10px] opacity-60">{match.teamB.length}명</span>
+                  <span className="text-[11px] opacity-70 tabular-nums">{match.teamB.length}명</span>
                 </div>
                 {match.teamB.map(id => {
                   const m = members.find(mem => mem.id === id);
                   const record = match.records.find(r => r.memberId === id);
                   return m ? (
-                    <div key={id} className="flex items-center justify-between p-2 bg-red-50/50 rounded-xl border border-red-100 text-[10px] font-bold">
+                    <div key={id} className="flex items-center justify-between p-2.5 bg-red-50/50 rounded-xl border border-red-100 text-xs font-bold">
                       <div className="flex items-center gap-2 min-w-0">
-                        <img src={m.photo} className="w-6 h-6 rounded-full flex-shrink-0" />
+                        <MemberAvatar src={m.photo} name={m.name} className="w-6 h-6 rounded-full" />
                         <span className="truncate">{m.name}</span>
                       </div>
-                      <div className="flex gap-1 flex-shrink-0">
+                      <div className="flex gap-1.5 flex-shrink-0 tabular-nums">
                         {record?.goals ? <span className="text-red-600">{record.goals}G</span> : null}
                         {record?.assists ? <span className="text-emerald-600">{record.assists}A</span> : null}
                       </div>
@@ -641,160 +662,266 @@ const App: React.FC = () => {
               </div>
             </div>
           </div>
-          <div className="p-5 border-t bg-gray-50"><button onClick={onClose} className="w-full bg-[#073763] text-white py-4 rounded-2xl font-black">닫기</button></div>
+          <div className="p-4 sm:p-5 border-t border-slate-100 bg-slate-50"><button onClick={onClose} className="w-full min-h-[48px] bg-[#073763] text-white py-3 rounded-2xl font-bold hover:bg-[#0a4a84] transition-colors">닫기</button></div>
         </div>
       </div>
     );
   };
 
+  const navTabs = [
+    { id: 'dashboard', icon: LayoutDashboard, label: '홈' },
+    { id: 'matches_list', icon: PlayCircle, label: '경기' },
+    { id: 'members', icon: Users, label: '회원' },
+    { id: 'stats', icon: Trophy, label: '기록' },
+  ];
+
+  const handleTabSelect = (tabId: string) => {
+    if (tabId === 'members') {
+      checkAuth('tab', 'members');
+    } else {
+      setActiveTab(tabId);
+    }
+  };
+
   return (
-    <div className="flex flex-col min-h-screen pb-20 max-w-md mx-auto bg-gray-50 border-x relative">
+    <div className="flex flex-col min-h-screen bg-slate-50 relative pb-20 md:pb-8">
       {loading && (
-        <div className="absolute inset-0 bg-white/50 backdrop-blur-[1px] z-[100] flex items-center justify-center">
+        <div className="fixed inset-0 bg-white/60 backdrop-blur-[1px] z-[100] flex items-center justify-center">
           <div className="bg-white p-4 rounded-2xl shadow-xl flex items-center gap-3 border border-[#073763]/10">
             <Loader2 className="w-6 h-6 animate-spin text-[#073763]" />
             <span className="font-bold text-sm text-[#073763]">데이터 동기화 중...</span>
           </div>
         </div>
       )}
-      <header className="bg-[#073763] text-white p-4 sticky top-0 z-10 shadow-md flex flex-col gap-1">
-        <div className="flex justify-between items-center">
-          <div><h1 className="text-xl font-bold flex items-center gap-2"><Shield className="w-6 h-6" /> BongHak Manager</h1></div>
-          <button onClick={fetchData} className="p-2 hover:bg-white/10 rounded-full transition-colors"><RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} /></button>
-        </div>
-        <div className="flex items-center justify-between opacity-60">
-          <div className="flex items-center gap-1.5">
-            <Cloud className="w-3 h-3 text-emerald-400" />
-            <span className="text-[10px] font-bold text-white">클라우드 동기화 완료</span>
+
+      <header className="bg-[#073763] text-white sticky top-0 z-30 shadow-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+          <button
+            onClick={() => setActiveTab('dashboard')}
+            className="text-base sm:text-xl font-bold flex items-center gap-2 whitespace-nowrap shrink-0 focus:outline-none"
+          >
+            <Shield className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
+            <span>BongHak Manager</span>
+          </button>
+
+          <nav className="hidden md:flex items-center gap-6">
+            {navTabs.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => handleTabSelect(tab.id)}
+                className={`min-h-[40px] px-2 py-1 text-sm font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                  activeTab === tab.id
+                    ? 'border-white text-white'
+                    : 'border-transparent text-white/70 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton onOpenGuide={() => setShowPWAGuideModal(true)} />
+            <button
+              onClick={fetchData}
+              aria-label="새로고침"
+              className="min-w-[40px] min-h-[40px] p-2 hover:bg-white/10 rounded-xl transition-colors flex items-center justify-center shrink-0"
+            >
+              <RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
           </div>
-          <span className="text-[10px] font-bold text-white pr-1">하루를 리드하는 남자들</span>
         </div>
       </header>
-      <main className="flex-1 p-4 overflow-y-auto">
-        {activeTab === 'dashboard' && (
-          <div className="space-y-6">
-            <div className="bg-[#073763] rounded-[2rem] p-6 shadow-xl text-white relative overflow-hidden">
-              <div className="absolute top-1/2 right-4 -translate-y-1/2 opacity-10 pointer-events-none">
-                <CircleDot className="w-48 h-48 rotate-12 scale-110" />
-              </div>
 
-              <div className="relative z-10 space-y-5">
-                <div>
-                  <div className="text-[10px] font-black text-white/50 uppercase tracking-widest mb-1">OVERALL RIVALRY RECORD</div>
-                  <h2 className="text-xl font-black">봉팀 vs 학팀 통산 전적</h2>
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6">
+        <KakaoInAppBanner onOpenGuide={() => setShowPWAGuideModal(true)} />
+
+        {activeTab === 'dashboard' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7 space-y-6">
+              <div className="bg-[#073763] rounded-3xl p-5 sm:p-8 shadow-xl text-white relative overflow-hidden">
+                <div className="absolute top-1/2 right-4 -translate-y-1/2 opacity-10 pointer-events-none">
+                  <CircleDot className="w-40 h-40 sm:w-48 sm:h-48 rotate-12 scale-110" />
                 </div>
 
-                <div className="flex justify-between items-center px-2">
-                  <div className="flex flex-col items-center">
-                    <div className="text-5xl font-black text-blue-400 mb-2">{teamTotalStats.winsA}</div>
-                    <div className="text-[10px] font-bold text-white/70">봉팀 승</div>
+                <div className="relative z-10 space-y-5">
+                  <div>
+                    <div className="text-xs font-bold text-white/60 tracking-wide mb-1">봉팀 vs 학팀 라이벌전</div>
+                    <h2 className="text-xl sm:text-2xl font-bold">봉팀 vs 학팀 통산 전적</h2>
                   </div>
 
-                  <div className="flex flex-col items-center">
-                    <div className="px-5 py-2 bg-white/10 backdrop-blur-md rounded-full border border-white/10 shadow-sm mb-1">
-                      <span className="text-[11px] font-black">{teamTotalStats.draws} 무승부</span>
+                  <div className="flex justify-between items-center px-2 sm:px-6 py-2">
+                    <div className="flex flex-col items-center">
+                      <div className="text-4xl sm:text-5xl font-black text-blue-400 mb-1.5 tabular-nums">{teamTotalStats.winsA}</div>
+                      <div className="text-xs font-bold text-white/75">봉팀 승</div>
+                    </div>
+
+                    <div className="flex flex-col items-center">
+                      <div className="px-4 sm:px-5 py-2 bg-white/10 rounded-xl border border-white/15">
+                        <span className="text-xs sm:text-sm font-bold tabular-nums">{teamTotalStats.draws} 무승부</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-center">
+                      <div className="text-4xl sm:text-5xl font-black text-red-400 mb-1.5 tabular-nums">{teamTotalStats.winsB}</div>
+                      <div className="text-xs font-bold text-white/75">학팀 승</div>
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-center">
-                    <div className="text-5xl font-black text-red-400 mb-2">{teamTotalStats.winsB}</div>
-                    <div className="text-[10px] font-bold text-white/70">학팀 승</div>
-                  </div>
-                </div>
-
-                <div className="border-t border-white/10 pt-4 flex justify-between items-center">
-                  <div className="text-[10px] font-bold text-white/50">총 경기 수: {teamTotalStats.total}경기</div>
-                  <div className="flex items-center gap-1.5">
-                    <div className={`w-2 h-2 rounded-full ${teamTotalStats.winsA > teamTotalStats.winsB ? 'bg-blue-400' : teamTotalStats.winsB > teamTotalStats.winsA ? 'bg-red-400' : 'bg-gray-400'}`} />
-                    <span className="text-[10px] font-black uppercase tracking-tight">
-                      {teamTotalStats.winsA > teamTotalStats.winsB ? 'Bong Team Leads' : teamTotalStats.winsB > teamTotalStats.winsA ? 'Hak Team Leads' : 'Evenly Matched'}
+                  <div className="border-t border-white/15 pt-4 flex flex-wrap justify-between items-center gap-2 text-xs text-white/75 font-semibold">
+                    <span className="tabular-nums">총 경기 수: {teamTotalStats.total}경기</span>
+                    <span>
+                      {teamTotalStats.winsA > teamTotalStats.winsB
+                        ? '봉팀 우세'
+                        : teamTotalStats.winsB > teamTotalStats.winsA
+                        ? '학팀 우세'
+                        : '팽팽한 균형'}
                     </span>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-              <h2 className="text-lg font-bold mb-3 flex items-center gap-2 text-[#073763]"><PlayCircle className="w-5 h-5" /> 최근 경기 결과</h2>
-              <div className="space-y-4">
-                {sortedMatches.slice(0, 2).map(m => (
-                  <div key={m.id} className="border-b pb-3 last:border-0">
-                    <div className="flex justify-between text-[10px] text-gray-500 font-black mb-1">
-                      <div>{formatKoreanDate(m.date)}</div>
-                      <div className="flex gap-1">
-                        <span>{m.category}</span>
-                        <span>·</span>
-                        <span>{m.venue}</span>
+              <div className="bg-white p-4 sm:p-6 rounded-2xl shadow-sm border border-slate-200/80">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-lg font-bold flex items-center gap-2 text-[#073763]">
+                    <PlayCircle className="w-5 h-5" /> 최근 경기 결과
+                  </h2>
+                  {sortedMatches.length > 2 && (
+                    <button
+                      onClick={() => setActiveTab('matches_list')}
+                      className="text-xs font-bold text-[#073763] hover:underline min-h-[36px] px-2"
+                    >
+                      전체 보기
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {sortedMatches.slice(0, 2).map(m => (
+                    <div key={m.id} className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/70 flex flex-col justify-between gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-500 font-semibold">
+                        <span className="tabular-nums">{formatKoreanDate(m.date)}</span>
+                        <span>{m.category} · {m.venue}</span>
+                      </div>
+                      <div className="flex justify-between items-center px-3 py-1">
+                        <div className="text-center">
+                          <div className="text-[11px] font-bold text-blue-600 mb-0.5">봉팀</div>
+                          <div className="text-3xl font-black text-blue-800 tabular-nums">{m.scoreA}</div>
+                        </div>
+                        <div className="font-bold text-slate-300 text-sm">VS</div>
+                        <div className="text-center">
+                          <div className="text-[11px] font-bold text-red-600 mb-0.5">학팀</div>
+                          <div className="text-3xl font-black text-red-800 tabular-nums">{m.scoreB}</div>
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => setSelectedMatchDetail(m)}
+                          className="flex-1 min-h-[40px] py-2 bg-white border border-slate-200 text-xs font-bold rounded-xl text-slate-700 hover:bg-slate-100 transition-colors"
+                        >
+                          상세보기
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (checkAuth('action', 'edit_match')) {
+                              setMatchFormError(null);
+                              setNewMatch({ ...m });
+                              setEditingMatchId(m.id);
+                              setShowMatchForm(true);
+                            }
+                          }}
+                          className="min-h-[40px] px-4 py-2 bg-[#073763]/10 text-[#073763] text-xs font-bold rounded-xl hover:bg-[#073763]/15 transition-colors"
+                        >
+                          수정
+                        </button>
                       </div>
                     </div>
-                    <div className="flex justify-between items-center px-4">
-                      <div className="text-2xl font-black text-blue-800">{m.scoreA}</div><div className="font-bold text-gray-200">VS</div><div className="text-2xl font-black text-red-800">{m.scoreB}</div>
+                  ))}
+                  {sortedMatches.length === 0 && (
+                    <div className="sm:col-span-2 text-center py-8 text-slate-400 text-sm font-medium">
+                      기록된 경기가 없습니다.
                     </div>
-                    <div className="flex gap-2 mt-3">
-                      <button onClick={() => setSelectedMatchDetail(m)} className="flex-1 py-2 bg-gray-50 text-[10px] font-black rounded-lg">상세보기</button>
-                      <button onClick={() => { 
-                        if (checkAuth('action', 'edit_match')) {
-                          setNewMatch({ ...m }); setEditingMatchId(m.id); setShowMatchForm(true); 
-                        }
-                      }} className="px-3 py-2 bg-[#073763]/10 text-[#073763] text-[10px] font-black rounded-lg">수정</button>
-                    </div>
-                  </div>
-                ))}
-                {sortedMatches.length === 0 && (
-                  <div className="text-center py-6 text-gray-400 text-xs font-medium">기록된 경기가 없습니다.</div>
-                )}
+                  )}
+                </div>
+
+                <button
+                  onClick={() => {
+                    setMatchFormError(null);
+                    setNewMatch({ date: getKSTDateString(), category: '매일매일', venue: '대천초등', teamA: [], teamB: [], scoreA: 0, scoreB: 0, records: [], photo: '', memo: '' });
+                    setEditingMatchId(null);
+                    setShowMatchForm(true);
+                  }}
+                  className="w-full mt-5 min-h-[48px] bg-red-600 hover:bg-red-700 active:scale-[0.99] text-white py-3.5 rounded-2xl font-bold text-sm shadow-sm transition-all"
+                >
+                  새 경기 기록하기
+                </button>
               </div>
-              <button onClick={() => { 
-                setNewMatch({ date: getKSTDateString(), category: '매일매일', venue: '대천초등', teamA: [], teamB: [], scoreA: 0, scoreB: 0, records: [], photo: '', memo: '' }); setEditingMatchId(null); setShowMatchForm(true); 
-              }} className="w-full mt-4 bg-red-600 text-white py-4 rounded-2xl font-bold">새 경기 기록하기</button>
             </div>
-            <TacticsBoard members={members} />
+
+            <div className="lg:col-span-5">
+              <TacticsBoard members={members} />
+            </div>
           </div>
         )}
 
         {activeTab === 'matches_list' && (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center px-2">
-              <h2 className="text-xl font-bold text-[#073763]">모든 경기</h2>
-              <button onClick={() => { 
-                setNewMatch({ date: getKSTDateString(), category: '매일매일', venue: '대천초등', teamA: [], teamB: [], scoreA: 0, scoreB: 0, records: [], photo: '', memo: '' }); setEditingMatchId(null); setShowMatchForm(true); 
-              }} className="p-3 bg-[#073763] text-white rounded-2xl"><Plus className="w-6 h-6" /></button>
+          <div className="space-y-4 sm:space-y-6">
+            <div className="flex justify-between items-center">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold text-[#073763]">모든 경기</h2>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">총 {sortedMatches.length}경기</p>
+              </div>
+              <button
+                onClick={() => {
+                  setMatchFormError(null);
+                  setNewMatch({ date: getKSTDateString(), category: '매일매일', venue: '대천초등', teamA: [], teamB: [], scoreA: 0, scoreB: 0, records: [], photo: '', memo: '' });
+                  setEditingMatchId(null);
+                  setShowMatchForm(true);
+                }}
+                className="min-h-[44px] px-4 py-2.5 bg-[#073763] hover:bg-[#0a4a84] text-white rounded-2xl font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-5 h-5" />
+                <span>경기 추가</span>
+              </button>
             </div>
-            <div className="space-y-3">
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {sortedMatches.map(m => (
-                <div key={m.id} className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col gap-3">
-                  <div onClick={() => setSelectedMatchDetail(m)} className="flex items-center gap-4 active:scale-[0.98] transition-all cursor-pointer">
-                    <div className="flex-shrink-0 w-12 h-12 bg-[#073763]/5 rounded-xl flex flex-col items-center justify-center">
-                      <span className="text-[10px] font-black text-[#073763] uppercase leading-none mb-0.5">{m.date.split('-')[1]}월</span>
+                <div key={m.id} className="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col justify-between gap-4">
+                  <div onClick={() => setSelectedMatchDetail(m)} className="flex items-center gap-4 active:scale-[0.99] transition-all cursor-pointer">
+                    <div className="flex-shrink-0 w-13 h-13 px-3 py-2 bg-[#073763]/5 rounded-xl flex flex-col items-center justify-center tabular-nums">
+                      <span className="text-[11px] font-bold text-[#073763] leading-none mb-1">{m.date.split('-')[1]}월</span>
                       <span className="text-lg font-black text-[#073763] leading-none">{m.date.split('-')[2]}</span>
                     </div>
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 uppercase tracking-tighter">{m.category}</span>
-                        <span className="text-[9px] font-bold text-gray-400">{m.venue}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-medium text-slate-500 mb-1 truncate">
+                        {m.date.split('-')[0]}년 · {m.category} · {m.venue}
                       </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-sm font-bold text-[#073763]">봉팀 {m.scoreA}</span>
-                        <span className="text-[10px] font-black text-gray-300">VS</span>
-                        <span className="text-sm font-bold text-[#073763]">학팀 {m.scoreB}</span>
+                      <div className="flex items-center gap-3 tabular-nums">
+                        <span className="text-base font-bold text-blue-700">봉팀 {m.scoreA}</span>
+                        <span className="text-xs font-bold text-slate-300">VS</span>
+                        <span className="text-base font-bold text-red-600">학팀 {m.scoreB}</span>
                       </div>
                     </div>
-                    <ChevronRight className="w-5 h-5 text-gray-300" />
+                    <ChevronRight className="w-5 h-5 text-slate-300 shrink-0" />
                   </div>
-                  <div className="flex gap-2 pt-1 border-t">
+                  <div className="flex gap-2 pt-3 border-t border-slate-100">
                     <button 
                       onClick={() => {
                         if (checkAuth('action', 'edit_match')) {
-                          setNewMatch({ ...m }); setEditingMatchId(m.id); setShowMatchForm(true); 
+                          setMatchFormError(null);
+                          setNewMatch({ ...m });
+                          setEditingMatchId(m.id);
+                          setShowMatchForm(true); 
                         }
                       }}
-                      className="flex-1 py-2 bg-gray-50 text-[10px] font-black rounded-lg text-gray-600 flex items-center justify-center gap-1.5"
+                      className="flex-1 min-h-[40px] py-2 bg-slate-50 hover:bg-slate-100 text-xs font-bold rounded-xl text-slate-600 flex items-center justify-center gap-1.5 transition-colors"
                     >
-                      <Edit2 className="w-3 h-3" /> 수정
+                      <Edit2 className="w-3.5 h-3.5" /> 수정
                     </button>
                     <button 
                       onClick={() => setSelectedMatchDetail(m)}
-                      className="flex-1 py-2 bg-[#073763]/5 text-[10px] font-black rounded-lg text-[#073763]"
+                      className="flex-1 min-h-[40px] py-2 bg-[#073763]/5 hover:bg-[#073763]/10 text-xs font-bold rounded-xl text-[#073763] transition-colors"
                     >
                       상세보기
                     </button>
@@ -802,45 +929,113 @@ const App: React.FC = () => {
                 </div>
               ))}
               {sortedMatches.length === 0 && (
-                <div className="text-center py-20 text-gray-400 text-sm font-medium">기록된 경기가 없습니다.</div>
+                <div className="md:col-span-2 xl:col-span-3 text-center py-20 text-slate-400 text-sm font-medium bg-white rounded-2xl border border-slate-200/80">
+                  기록된 경기가 없습니다.
+                </div>
               )}
             </div>
           </div>
         )}
 
         {activeTab === 'members' && (
-          <div className="space-y-4">
-            <div className="flex justify-between items-center px-2">
-              <h2 className="text-xl font-bold text-[#073763]">회원 ({members.length})</h2>
-              <button onClick={() => { setEditingMember({ position: Position.MF, clubRole: ClubRole.MEMBER }); setShowMemberForm(true); }} className="p-3 bg-[#073763] text-white rounded-2xl"><Plus className="w-6 h-6" /></button>
-            </div>
-            {members.map(m => (
-              <div key={m.id} className="bg-white p-4 rounded-2xl shadow-sm flex items-center gap-3 border border-gray-100">
-                <img src={m.photo || `https://picsum.photos/seed/${m.id}/200`} className="w-14 h-14 rounded-full object-cover" />
-                <div className="flex-1"><div className="font-bold">{m.name}</div><div className="text-xs text-gray-500">{m.position} | {m.phone}</div></div>
-                <div className="flex gap-2">
-                  <button onClick={() => { setEditingMember(m); setShowMemberForm(true); }} className="p-2.5 bg-gray-50 rounded-xl"><Edit2 className="w-4 h-4" /></button>
-                  <button onClick={() => window.location.href = `sms:${m.phone}`} className="p-2.5 bg-blue-50 text-blue-600 rounded-xl"><MessageCircle className="w-4 h-4" /></button>
-                  <button onClick={() => window.location.href = `tel:${m.phone}`} className="p-2.5 bg-[#073763]/10 rounded-xl"><Phone className="w-4 h-4" /></button>
+          <div className="space-y-4 sm:space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#073763] tabular-nums">회원 ({members.length})</h2>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-64">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="이름 또는 전화번호 검색..."
+                    className="w-full min-h-[44px] pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-[#073763]/20"
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                  />
                 </div>
+                <button
+                  onClick={() => {
+                    setMemberFormError(null);
+                    setEditingMember({ position: Position.MF, clubRole: ClubRole.MEMBER });
+                    setShowMemberForm(true);
+                  }}
+                  className="min-h-[44px] px-4 py-2 bg-[#073763] hover:bg-[#0a4a84] text-white rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Plus className="w-5 h-5" />
+                  <span>회원 추가</span>
+                </button>
               </div>
-            ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+              {filteredMembers.map(m => (
+                <div key={m.id} className="bg-white p-4 rounded-2xl shadow-sm flex items-center gap-3.5 border border-slate-200/80">
+                  <MemberAvatar src={m.photo} name={m.name} className="w-14 h-14 rounded-full" iconClassName="w-6 h-6" />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-bold text-slate-900 truncate">{m.name}</div>
+                    <div className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">{m.position} · {m.phone}</div>
+                  </div>
+                  <div className="flex gap-1.5 shrink-0">
+                    <button
+                      onClick={() => {
+                        setMemberFormError(null);
+                        setEditingMember(m);
+                        setShowMemberForm(true);
+                      }}
+                      aria-label={`${m.name} 정보 수정`}
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition-colors"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => window.location.href = `sms:${m.phone}`}
+                      aria-label={`${m.name} 문자 보내기`}
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => window.location.href = `tel:${m.phone}`}
+                      aria-label={`${m.name} 전화 걸기`}
+                      className="min-w-[40px] min-h-[40px] flex items-center justify-center bg-[#073763]/10 hover:bg-[#073763]/20 text-[#073763] rounded-xl transition-colors"
+                    >
+                      <Phone className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {filteredMembers.length === 0 && (
+                <div className="md:col-span-2 xl:col-span-3 text-center py-16 text-slate-400 text-sm font-medium bg-white rounded-2xl border border-slate-200/80">
+                  검색된 회원이 없습니다.
+                </div>
+              )}
+            </div>
           </div>
         )}
+
         {activeTab === 'stats' && (
-          <div className="space-y-4">
-            <div className="px-2">
-              <h2 className="text-xl font-bold text-[#073763]">개인 기록 랭킹</h2>
+          <div className="space-y-4 sm:space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <h2 className="text-xl sm:text-2xl font-bold text-[#073763]">개인 기록 랭킹</h2>
+              <div className="relative w-full md:w-72">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                <input 
+                  type="text" 
+                  placeholder="이름으로 검색..." 
+                  className="w-full min-h-[44px] pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-2xl text-sm font-bold outline-none focus:ring-2 focus:ring-[#073763]/20"
+                  value={statsSearch}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
             </div>
             
-            <div className="px-2 space-y-3">
-              <div className="flex gap-1 overflow-x-auto no-scrollbar py-1">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                 <button
                   onClick={() => setStatsYear('all')}
-                  className={`whitespace-nowrap px-4 py-2 rounded-xl text-[11px] font-black transition-all ${
+                  className={`whitespace-nowrap shrink-0 min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                     statsYear === 'all' 
                       ? 'bg-[#073763] text-white' 
-                      : 'bg-white text-gray-400 border border-gray-100'
+                      : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
                   }`}
                 >
                   전체
@@ -849,10 +1044,10 @@ const App: React.FC = () => {
                   <button
                     key={year}
                     onClick={() => setStatsYear(year)}
-                    className={`whitespace-nowrap px-4 py-2 rounded-xl text-[11px] font-black transition-all ${
+                    className={`whitespace-nowrap shrink-0 min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                       statsYear === year 
                         ? 'bg-[#073763] text-white' 
-                        : 'bg-white text-gray-400 border border-gray-100'
+                        : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     {year}년
@@ -860,18 +1055,7 @@ const App: React.FC = () => {
                 ))}
               </div>
 
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input 
-                  type="text" 
-                  placeholder="이름으로 검색..." 
-                  className="w-full pl-10 pr-4 py-3 bg-white border border-gray-100 rounded-2xl text-sm font-bold outline-none"
-                  value={statsSearch}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
-              </div>
-
-              <div className="flex gap-1 overflow-x-auto no-scrollbar">
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                 {[
                   { id: 'points', label: 'PTS순' },
                   { id: 'winRate', label: '승률순' },
@@ -884,10 +1068,10 @@ const App: React.FC = () => {
                   <button
                     key={item.id}
                     onClick={() => setStatsSort(item.id as SortType)}
-                    className={`whitespace-nowrap px-4 py-2 rounded-xl text-[11px] font-black transition-all ${
+                    className={`whitespace-nowrap shrink-0 min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-all ${
                       statsSort === item.id 
                         ? 'bg-[#073763] text-white' 
-                        : 'bg-white text-gray-400 border border-gray-100'
+                        : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     {item.label}
@@ -896,35 +1080,35 @@ const App: React.FC = () => {
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl shadow-sm overflow-x-auto border border-gray-100">
-              <table className="w-full text-sm min-w-[600px]">
-                <thead className="bg-gray-50 border-b">
+            <div className="bg-white rounded-2xl shadow-sm overflow-x-auto border border-slate-200/80">
+              <table className="w-full text-sm min-w-[660px] tabular-nums">
+                <thead className="bg-slate-50 border-b border-slate-200">
                   <tr>
-                    <th className="p-4 text-left font-bold text-gray-500">순위</th>
-                    <th className="p-4 text-left font-bold text-gray-500">이름</th>
-                    <th className={`p-4 text-center font-bold ${statsSort === 'appearances' ? 'text-[#073763] bg-gray-100' : 'text-gray-500'}`}>출전</th>
-                    <th className={`p-4 text-center font-bold ${statsSort === 'winRate' ? 'text-[#073763] bg-gray-100' : 'text-gray-500'}`}>승률</th>
-                    <th className="p-4 text-center font-bold text-blue-500">봉팀출전</th>
-                    <th className="p-4 text-center font-bold text-red-500">학팀출전</th>
-                    <th className={`p-4 text-center font-bold ${statsSort === 'goals' ? 'text-[#073763] bg-gray-100' : 'text-gray-500'}`}>득점</th>
-                    <th className={`p-4 text-center font-bold ${statsSort === 'assists' ? 'text-[#073763] bg-gray-100' : 'text-gray-500'}`}>도움</th>
-                    <th className={`p-4 text-center font-bold ${statsSort === 'ownGoals' ? 'text-[#073763] bg-gray-100' : 'text-red-400'}`}>자책</th>
-                    <th className={`p-4 text-right font-bold ${statsSort === 'mvp' ? 'text-[#073763] bg-gray-100' : 'text-gray-500'}`}>MVP</th>
+                    <th className="p-3.5 sm:p-4 text-left font-bold text-slate-500 whitespace-nowrap">순위</th>
+                    <th className="p-3.5 sm:p-4 text-left font-bold text-slate-500 whitespace-nowrap">이름</th>
+                    <th className={`p-3.5 sm:p-4 text-center font-bold whitespace-nowrap ${statsSort === 'appearances' ? 'text-[#073763] bg-slate-100' : 'text-slate-500'}`}>출전</th>
+                    <th className={`p-3.5 sm:p-4 text-center font-bold whitespace-nowrap ${statsSort === 'winRate' ? 'text-[#073763] bg-slate-100' : 'text-slate-500'}`}>승률</th>
+                    <th className="p-3.5 sm:p-4 text-center font-bold text-blue-600 whitespace-nowrap">봉팀출전</th>
+                    <th className="p-3.5 sm:p-4 text-center font-bold text-red-500 whitespace-nowrap">학팀출전</th>
+                    <th className={`p-3.5 sm:p-4 text-center font-bold whitespace-nowrap ${statsSort === 'goals' ? 'text-[#073763] bg-slate-100' : 'text-slate-500'}`}>득점</th>
+                    <th className={`p-3.5 sm:p-4 text-center font-bold whitespace-nowrap ${statsSort === 'assists' ? 'text-[#073763] bg-slate-100' : 'text-slate-500'}`}>도움</th>
+                    <th className={`p-3.5 sm:p-4 text-center font-bold whitespace-nowrap ${statsSort === 'ownGoals' ? 'text-[#073763] bg-slate-100' : 'text-red-400'}`}>자책</th>
+                    <th className={`p-3.5 sm:p-4 text-right font-bold whitespace-nowrap ${statsSort === 'mvp' ? 'text-[#073763] bg-slate-100' : 'text-slate-500'}`}>MVP</th>
                   </tr>
                 </thead>
                 <tbody>
                   {stats.map((s, idx) => (
-                    <tr key={s.memberId} className="border-b last:border-0">
-                      <td className="p-4"><span className={`inline-block w-6 h-6 text-center rounded-lg text-xs font-bold leading-6 ${idx === 0 ? 'bg-yellow-400 text-white' : 'bg-gray-100 text-gray-400'}`}>{idx + 1}</span></td>
-                      <td className="p-4 font-bold text-gray-800">{s.name}</td>
-                      <td className={`p-4 text-center ${statsSort === 'appearances' ? 'font-black text-[#073763] bg-gray-50' : ''}`}>{s.appearances}</td>
-                      <td className={`p-4 text-center ${statsSort === 'winRate' ? 'font-black text-[#073763] bg-gray-50' : ''}`}>{s.winRate.toFixed(1)}%</td>
-                      <td className="p-4 text-center text-blue-600 text-[10px] font-bold">{s.winsA}승 {s.drawsA}무 {s.lossesA}패</td>
-                      <td className="p-4 text-center text-red-600 text-[10px] font-bold">{s.winsB}승 {s.drawsB}무 {s.lossesB}패</td>
-                      <td className={`p-4 text-center ${statsSort === 'goals' ? 'font-black text-[#073763] bg-gray-50' : ''}`}>{s.goals}</td>
-                      <td className={`p-4 text-center ${statsSort === 'assists' ? 'font-black text-[#073763] bg-gray-50' : ''}`}>{s.assists}</td>
-                      <td className={`p-4 text-center text-red-500 font-bold ${statsSort === 'ownGoals' ? 'bg-gray-50' : ''}`}>{s.ownGoals}</td>
-                      <td className={`p-4 text-right font-black ${statsSort === 'mvp' ? 'text-[#073763] bg-gray-50' : 'text-gray-400'}`}>{s.mvpCount}</td>
+                    <tr key={s.memberId} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/70 transition-colors">
+                      <td className="p-3.5 sm:p-4"><span className={`inline-block w-6 h-6 text-center rounded-lg text-xs font-bold leading-6 ${idx === 0 ? 'bg-yellow-400 text-white' : 'bg-slate-100 text-slate-500'}`}>{idx + 1}</span></td>
+                      <td className="p-3.5 sm:p-4 font-bold text-slate-900 whitespace-nowrap">{s.name}</td>
+                      <td className={`p-3.5 sm:p-4 text-center ${statsSort === 'appearances' ? 'font-black text-[#073763] bg-slate-50' : ''}`}>{s.appearances}</td>
+                      <td className={`p-3.5 sm:p-4 text-center ${statsSort === 'winRate' ? 'font-black text-[#073763] bg-slate-50' : ''}`}>{s.winRate.toFixed(1)}%</td>
+                      <td className="p-3.5 sm:p-4 text-center text-blue-600 text-xs font-bold whitespace-nowrap">{s.winsA}승 {s.drawsA}무 {s.lossesA}패</td>
+                      <td className="p-3.5 sm:p-4 text-center text-red-600 text-xs font-bold whitespace-nowrap">{s.winsB}승 {s.drawsB}무 {s.lossesB}패</td>
+                      <td className={`p-3.5 sm:p-4 text-center ${statsSort === 'goals' ? 'font-black text-[#073763] bg-slate-50' : ''}`}>{s.goals}</td>
+                      <td className={`p-3.5 sm:p-4 text-center ${statsSort === 'assists' ? 'font-black text-[#073763] bg-slate-50' : ''}`}>{s.assists}</td>
+                      <td className={`p-3.5 sm:p-4 text-center text-red-500 font-bold ${statsSort === 'ownGoals' ? 'bg-slate-50' : ''}`}>{s.ownGoals}</td>
+                      <td className={`p-3.5 sm:p-4 text-right font-black ${statsSort === 'mvp' ? 'text-[#073763] bg-slate-50' : 'text-slate-400'}`}>{s.mvpCount}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -934,26 +1118,15 @@ const App: React.FC = () => {
         )}
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t flex justify-around p-3 max-w-md mx-auto z-20 pb-6">
-        {[
-          { id: 'dashboard', icon: LayoutDashboard, label: '홈' },
-          { id: 'matches_list', icon: PlayCircle, label: '경기' },
-          { id: 'members', icon: Users, label: '회원' },
-          { id: 'stats', icon: Trophy, label: '기록' }
-        ].map(tab => (
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 flex justify-around items-center h-16 safe-pb z-30">
+        {navTabs.map(tab => (
           <button 
             key={tab.id} 
-            onClick={() => {
-              if (tab.id === 'members') {
-                checkAuth('tab', 'members');
-              } else {
-                setActiveTab(tab.id);
-              }
-            }} 
-            className={`flex flex-col items-center gap-1 flex-1 transition-all ${activeTab === tab.id ? 'text-[#073763] scale-110' : 'text-gray-400'}`}
+            onClick={() => handleTabSelect(tab.id)} 
+            className={`flex flex-col items-center justify-center gap-0.5 flex-1 min-h-[48px] transition-colors ${activeTab === tab.id ? 'text-[#073763]' : 'text-slate-400'}`}
           >
-            <tab.icon className={`w-6 h-6 ${activeTab === tab.id ? 'stroke-[2.5px]' : 'stroke-2'}`} />
-            <span className={`text-[10px] font-black ${activeTab === tab.id ? 'opacity-100' : 'opacity-60'}`}>{tab.label}</span>
+            <tab.icon className={`w-5 h-5 ${activeTab === tab.id ? 'stroke-[2.5px]' : 'stroke-2'}`} />
+            <span className={`text-[11px] font-bold ${activeTab === tab.id ? 'opacity-100' : 'opacity-70'}`}>{tab.label}</span>
           </button>
         ))}
       </nav>
@@ -1014,44 +1187,48 @@ const App: React.FC = () => {
       )}
 
       {showMemberForm && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex flex-col p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl flex-1 flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-300">
-            <div className="p-5 flex justify-between items-center border-b"><h3 className="text-xl font-black text-[#073763]">회원 관리</h3><button onClick={() => { setShowMemberForm(false); setEditingMember(null); }} className="p-2 bg-gray-100 rounded-full"><X className="w-6 h-6"/></button></div>
-            <div className="flex-1 p-6 space-y-6 overflow-y-auto">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="p-4 sm:p-5 flex justify-between items-center border-b border-slate-100">
+              <h3 className="text-xl font-bold text-[#073763]">회원 관리</h3>
+              <button onClick={() => { setShowMemberForm(false); setEditingMember(null); setMemberFormError(null); }} className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-slate-100 rounded-full text-slate-500" aria-label="닫기"><X className="w-6 h-6"/></button>
+            </div>
+            <div className="flex-1 p-5 sm:p-6 space-y-5 overflow-y-auto">
               <div className="flex flex-col items-center gap-3">
                 <div className="relative group">
-                  <div className="w-24 h-24 rounded-full border-2 border-gray-100 overflow-hidden bg-gray-50 shadow-sm">
+                  <div className="w-24 h-24 rounded-full border-2 border-slate-100 overflow-hidden bg-slate-50 shadow-sm">
                     {editingMember?.photo ? (
-                      <img src={editingMember.photo} className="w-full h-full object-cover" />
+                      <img src={editingMember.photo} alt="회원 사진" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-gray-300">
+                      <div className="w-full h-full flex items-center justify-center text-slate-300">
                         <User className="w-12 h-12" />
                       </div>
                     )}
                   </div>
                   <button 
                     onClick={() => memberPhotoInputRef.current?.click()}
-                    className="absolute bottom-0 right-0 p-2 bg-[#073763] text-white rounded-full shadow-lg active:scale-90 transition-transform"
+                    aria-label="회원 사진 업로드"
+                    className="absolute bottom-0 right-0 min-w-[36px] min-h-[36px] p-2 bg-[#073763] text-white rounded-full shadow-lg active:scale-90 transition-transform flex items-center justify-center"
                   >
                     <Camera className="w-4 h-4" />
                   </button>
                   <input type="file" ref={memberPhotoInputRef} className="hidden" accept="image/*" onChange={handleMemberPhotoUpload} />
                 </div>
-                <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Profile Photo</span>
+                <span className="text-xs font-semibold text-slate-400">프로필 사진</span>
               </div>
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 mb-1 block ml-1 uppercase">Full Name</label>
-                  <input className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl font-bold outline-none focus:ring-2 focus:ring-[#073763]/10 transition-all" placeholder="이름 입력" value={editingMember?.name || ''} onChange={(e) => setEditingMember({...editingMember, name: e.target.value})} />
+                  <label className="text-xs font-bold text-slate-500 mb-1 block ml-1">이름</label>
+                  <input className="w-full min-h-[44px] p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold outline-none focus:ring-2 focus:ring-[#073763]/20 transition-all" placeholder="이름 입력" value={editingMember?.name || ''} onChange={(e) => { setEditingMember({...editingMember, name: e.target.value}); setMemberFormError(null); }} />
                 </div>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 mb-1 block ml-1 uppercase">Phone Number</label>
-                  <input className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl font-bold outline-none focus:ring-2 focus:ring-[#073763]/10 transition-all" placeholder="010-0000-0000" type="tel" value={editingMember?.phone || ''} onChange={(e) => setEditingMember({...editingMember, phone: e.target.value})} />
+                  <label className="text-xs font-bold text-slate-500 mb-1 block ml-1">전화번호</label>
+                  <input className="w-full min-h-[44px] p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold outline-none focus:ring-2 focus:ring-[#073763]/20 transition-all" placeholder="010-0000-0000" type="tel" value={editingMember?.phone || ''} onChange={(e) => { setEditingMember({...editingMember, phone: e.target.value}); setMemberFormError(null); }} />
                 </div>
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 mb-1 block ml-1 uppercase">Main Position</label>
-                  <select className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl font-bold outline-none focus:ring-2 focus:ring-[#073763]/10 transition-all appearance-none" value={editingMember?.position || Position.MF} onChange={(e) => setEditingMember({...editingMember, position: e.target.value as Position})}>
+                  <label className="text-xs font-bold text-slate-500 mb-1 block ml-1">주 포지션</label>
+                  <select className="w-full min-h-[44px] p-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold outline-none focus:ring-2 focus:ring-[#073763]/20 transition-all appearance-none" value={editingMember?.position || Position.MF} onChange={(e) => setEditingMember({...editingMember, position: e.target.value as Position})}>
                     <option value={Position.FW}>공격수 (FW)</option>
                     <option value={Position.MF}>미드필더 (MF)</option>
                     <option value={Position.DF}>수비수 (DF)</option>
@@ -1059,76 +1236,82 @@ const App: React.FC = () => {
                   </select>
                 </div>
               </div>
+
+              {memberFormError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                  {memberFormError}
+                </div>
+              )}
             </div>
-            <div className="p-6 border-t"><button onClick={handleSaveMember} className="w-full bg-[#073763] text-white py-4 rounded-2xl font-black shadow-lg active:scale-95 transition-all">회원 정보 저장</button></div>
+            <div className="p-5 sm:p-6 border-t border-slate-100"><button onClick={handleSaveMember} className="w-full min-h-[48px] bg-[#073763] text-white py-3.5 rounded-2xl font-bold shadow-lg active:scale-[0.99] transition-all">회원 정보 저장</button></div>
           </div>
         </div>
       )}
       {showMatchForm && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex flex-col p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-3xl flex-1 flex flex-col overflow-hidden animate-in slide-in-from-bottom duration-300">
-            <div className="p-5 flex justify-between items-center border-b"><h3 className="text-xl font-black text-[#073763]">경기 기록</h3><button onClick={() => { setShowMatchForm(false); setEditingMatchId(null); }} className="p-2 bg-gray-100 rounded-full"><X className="w-6 h-6"/></button></div>
-            <div className="flex-1 p-6 space-y-5 overflow-y-auto">
-              <div className="space-y-4">
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-3xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="p-4 sm:p-5 flex justify-between items-center border-b border-slate-100">
+              <h3 className="text-xl font-bold text-[#073763]">경기 기록</h3>
+              <button onClick={() => { setShowMatchForm(false); setEditingMatchId(null); setMatchFormError(null); }} className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-slate-100 rounded-full text-slate-500" aria-label="닫기"><X className="w-6 h-6"/></button>
+            </div>
+            <div className="flex-1 p-4 sm:p-6 space-y-5 overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="text-[10px] font-black text-gray-400 mb-1 block ml-1 uppercase">Match Date</label>
-                  <input type="date" className="w-full p-3 bg-gray-50 border border-gray-100 rounded-xl font-bold outline-none focus:ring-2 focus:ring-[#073763]/10 transition-all" value={newMatch.date} onChange={(e) => setNewMatch({...newMatch, date: e.target.value})} />
+                  <label className="text-xs font-bold text-slate-500 mb-1 block ml-1">경기 날짜</label>
+                  <input type="date" className="w-full min-h-[44px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-[#073763]/20 transition-all" value={newMatch.date} onChange={(e) => setNewMatch({...newMatch, date: e.target.value})} />
                 </div>
-                
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[10px] font-black text-gray-400 mb-1 block ml-1 uppercase">Category</label>
-                    <select className="w-full p-3 bg-gray-50 border border-gray-100 rounded-xl font-bold outline-none focus:ring-2 focus:ring-[#073763]/10" value={newMatch.category} onChange={(e) => setNewMatch({...newMatch, category: e.target.value})}>
-                      <option value="매일매일">매일매일</option>
-                      <option value="토요더비">토요더비</option>
-                      <option value="친선경기">친선경기</option>
-                      <option value="기타">기타</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-black text-gray-400 mb-1 block ml-1 uppercase">Venue</label>
-                    <select className="w-full p-3 bg-gray-50 border border-gray-100 rounded-xl font-bold outline-none focus:ring-2 focus:ring-[#073763]/10" value={newMatch.venue} onChange={(e) => setNewMatch({...newMatch, venue: e.target.value})}>
-                      <option value="대천초등">대천초등</option>
-                      <option value="시설공단">시설공단</option>
-                      <option value="박지성센터">박지성센터</option>
-                      <option value="기타">기타(직접입력)</option>
-                    </select>
-                  </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 mb-1 block ml-1">경기 구분</label>
+                  <select className="w-full min-h-[44px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-[#073763]/20" value={newMatch.category} onChange={(e) => setNewMatch({...newMatch, category: e.target.value})}>
+                    <option value="매일매일">매일매일</option>
+                    <option value="토요더비">토요더비</option>
+                    <option value="친선경기">친선경기</option>
+                    <option value="기타">기타</option>
+                  </select>
                 </div>
-                
-                {newMatch.venue === '기타' && (
-                  <input type="text" placeholder="장소 직접 입력" className="w-full p-3 bg-gray-50 border border-gray-100 rounded-xl font-bold outline-none" onChange={(e) => setNewMatch({...newMatch, venue: e.target.value})} />
-                )}
+                <div>
+                  <label className="text-xs font-bold text-slate-500 mb-1 block ml-1">경기 장소</label>
+                  <select className="w-full min-h-[44px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-[#073763]/20" value={newMatch.venue} onChange={(e) => setNewMatch({...newMatch, venue: e.target.value})}>
+                    <option value="대천초등">대천초등</option>
+                    <option value="시설공단">시설공단</option>
+                    <option value="박지성센터">박지성센터</option>
+                    <option value="기타">기타(직접입력)</option>
+                  </select>
+                </div>
               </div>
+              
+              {newMatch.venue === '기타' && (
+                <input type="text" placeholder="장소 직접 입력" className="w-full min-h-[44px] p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none" onChange={(e) => setNewMatch({...newMatch, venue: e.target.value})} />
+              )}
 
-              <div className="grid grid-cols-2 gap-4 pt-2">
-                <div className="bg-blue-50 p-4 rounded-3xl text-center">
-                  <div className="text-[10px] font-black text-blue-400 mb-1">BONG</div>
+              <div className="grid grid-cols-2 gap-4 pt-1 tabular-nums">
+                <div className="bg-blue-50 p-4 rounded-2xl text-center">
+                  <div className="text-xs font-bold text-blue-600 mb-1">봉팀 (BONG)</div>
                   <div className="font-black text-blue-900 text-3xl">{newMatch.scoreA}</div>
                 </div>
-                <div className="bg-red-50 p-4 rounded-3xl text-center">
-                  <div className="text-[10px] font-black text-red-400 mb-1">HAK</div>
+                <div className="bg-red-50 p-4 rounded-2xl text-center">
+                  <div className="text-xs font-bold text-red-600 mb-1">학팀 (HAK)</div>
                   <div className="font-black text-red-900 text-3xl">{newMatch.scoreB}</div>
                 </div>
               </div>
 
-              <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <div className="flex justify-between items-center px-1">
-                    <label className="text-[10px] font-black text-blue-600 uppercase tracking-tight">봉팀 명단 선택</label>
-                    <span className="text-[10px] font-bold text-blue-500 bg-blue-50 px-2 py-0.5 rounded-full">{(newMatch.teamA?.length || 0)}명 선택됨</span>
+                    <label className="text-xs font-bold text-blue-600">봉팀 명단 선택</label>
+                    <span className="text-xs font-bold text-blue-600 tabular-nums">{(newMatch.teamA?.length || 0)}명 선택</span>
                   </div>
-                  <div className="h-64 border-2 border-blue-50 rounded-2xl overflow-hidden shadow-inner bg-white">
-                    <MemberSelector members={members} selectedIds={newMatch.teamA || []} onToggle={(id) => setNewMatch({ ...newMatch, teamA: newMatch.teamA?.includes(id) ? newMatch.teamA.filter(i => i !== id) : [...(newMatch.teamA || []), id] })} />
+                  <div className="h-64 border-2 border-blue-100 rounded-2xl overflow-hidden shadow-inner bg-white">
+                    <MemberSelector members={members} selectedIds={newMatch.teamA || []} onToggle={(id) => { setMatchFormError(null); setNewMatch({ ...newMatch, teamA: newMatch.teamA?.includes(id) ? newMatch.teamA.filter(i => i !== id) : [...(newMatch.teamA || []), id] }); }} />
                   </div>
                 </div>
                 <div className="space-y-2">
                   <div className="flex justify-between items-center px-1">
-                    <label className="text-[10px] font-black text-red-600 uppercase tracking-tight">학팀 명단 선택</label>
-                    <span className="text-[10px] font-bold text-red-500 bg-red-50 px-2 py-0.5 rounded-full">{(newMatch.teamB?.length || 0)}명 선택됨</span>
+                    <label className="text-xs font-bold text-red-600">학팀 명단 선택</label>
+                    <span className="text-xs font-bold text-red-600 tabular-nums">{(newMatch.teamB?.length || 0)}명 선택</span>
                   </div>
-                  <div className="h-64 border-2 border-red-50 rounded-2xl overflow-hidden shadow-inner bg-white">
-                    <MemberSelector members={members} selectedIds={newMatch.teamB || []} onToggle={(id) => setNewMatch({ ...newMatch, teamB: newMatch.teamB?.includes(id) ? newMatch.teamB.filter(i => i !== id) : [...(newMatch.teamB || []), id] })} />
+                  <div className="h-64 border-2 border-red-100 rounded-2xl overflow-hidden shadow-inner bg-white">
+                    <MemberSelector members={members} selectedIds={newMatch.teamB || []} onToggle={(id) => { setMatchFormError(null); setNewMatch({ ...newMatch, teamB: newMatch.teamB?.includes(id) ? newMatch.teamB.filter(i => i !== id) : [...(newMatch.teamB || []), id] }); }} />
                   </div>
                 </div>
               </div>
@@ -1136,57 +1319,43 @@ const App: React.FC = () => {
               {(newMatch.teamA?.length || 0) + (newMatch.teamB?.length || 0) > 0 && (
                 <div className="space-y-6 pt-2">
                    <div>
-                     <label className="text-[10px] font-black text-gray-400 ml-1 uppercase mb-2 block">Match Records (Goals/Assists)</label>
-                     <div className="space-y-3">
+                     <label className="text-xs font-bold text-slate-500 ml-1 mb-2 block">개인 기록 입력 (골 / 도움 / 자책골)</label>
+                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                        {newMatch.teamA?.map(id => renderPlayerRecordInput(id, 'blue'))}
                        {newMatch.teamB?.map(id => renderPlayerRecordInput(id, 'red'))}
                      </div>
                    </div>
 
                    <div className="space-y-2">
-                     <label className="text-[10px] font-black text-gray-400 ml-1 uppercase block">Match Day Photo</label>
+                     <label className="text-xs font-bold text-slate-500 ml-1 block">경기 사진</label>
                      <div className="relative group">
                         {newMatch.photo ? (
-                          <div className="relative rounded-3xl overflow-hidden border border-gray-200 aspect-video shadow-md animate-in zoom-in-95 duration-200">
-                            <img src={newMatch.photo} alt="Match preview" className="w-full h-full object-cover" />
+                          <div className="relative rounded-3xl overflow-hidden border border-slate-200 aspect-video shadow-md">
+                            <img src={newMatch.photo} alt="경기 사진 미리보기" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                             <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent pointer-events-none" />
                             <button 
                               onClick={() => setNewMatch(prev => ({ ...prev, photo: '' }))}
-                              className="absolute top-3 right-3 p-2 bg-red-500/90 text-white rounded-full shadow-lg active:scale-90 transition-transform backdrop-blur-sm"
+                              aria-label="사진 삭제"
+                              className="absolute top-3 right-3 min-w-[40px] min-h-[40px] p-2 bg-red-500/90 text-white rounded-full shadow-lg active:scale-90 transition-transform backdrop-blur-sm flex items-center justify-center"
                             >
                               <X className="w-4 h-4" />
                             </button>
                             <div className="absolute bottom-3 left-4 flex items-center gap-2 text-white/90">
                               <ImageIcon className="w-4 h-4" />
-                              <span className="text-[10px] font-black uppercase tracking-widest">Match Moment Captured</span>
+                              <span className="text-xs font-bold">경기 사진 첨부됨</span>
                             </div>
                           </div>
                         ) : (
                           <button 
                             onClick={() => fileInputRef.current?.click()}
-                            className="relative w-full py-14 bg-gray-50 border-2 border-dashed border-gray-200 rounded-[2.5rem] flex flex-col items-center justify-center gap-3 text-gray-400 hover:bg-gray-100/50 transition-all active:scale-[0.98] overflow-hidden"
+                            className="relative w-full py-12 bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl flex flex-col items-center justify-center gap-3 text-slate-400 hover:bg-slate-100/70 transition-all active:scale-[0.99] overflow-hidden"
                           >
-                            <div className="absolute inset-0 opacity-[0.03] pointer-events-none">
-                              <svg width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-                                <defs>
-                                  <pattern id="tacticalGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-                                    <path d="M 40 0 L 0 0 0 40" fill="none" stroke="currentColor" strokeWidth="2"/>
-                                  </pattern>
-                                </defs>
-                                <rect width="100%" height="100%" fill="url(#tacticalGrid)" />
-                                <circle cx="50%" cy="50%" r="60" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="4 4" />
-                              </svg>
-                            </div>
-                            
-                            <div className="relative z-10 w-16 h-16 bg-white rounded-2xl flex items-center justify-center shadow-sm border border-gray-100 group-hover:scale-110 transition-transform duration-300">
+                            <div className="relative z-10 w-16 h-16 bg-white rounded-2xl flex items-center justify-center shadow-sm border border-slate-100">
                               <Camera className="w-8 h-8 text-[#073763]" />
-                              <div className="absolute -bottom-1 -right-1 bg-[#073763] text-white p-1 rounded-lg">
-                                <Plus className="w-3 h-3" />
-                              </div>
                             </div>
                             <div className="relative z-10 flex flex-col items-center">
-                              <span className="text-xs font-black text-[#073763] uppercase tracking-wider">오늘의 경기 사진 기록</span>
-                              <span className="text-[9px] font-bold text-gray-400 mt-1">촬영하거나 갤러리에서 선택</span>
+                              <span className="text-xs font-bold text-[#073763]">오늘의 경기 사진 기록</span>
+                              <span className="text-xs font-medium text-slate-400 mt-1">촬영하거나 갤러리에서 선택</span>
                             </div>
                           </button>
                         )}
@@ -1201,22 +1370,30 @@ const App: React.FC = () => {
                    </div>
 
                    <div className="space-y-2">
-                     <label className="text-[10px] font-black text-gray-400 ml-1 uppercase block">Match Memo</label>
+                     <label className="text-xs font-bold text-slate-500 ml-1 block">경기 메모</label>
                      <textarea 
                        placeholder="경기 특이사항이나 메모를 입력하세요..." 
-                       className="w-full p-4 bg-gray-50 border border-gray-100 rounded-2xl font-medium text-xs outline-none focus:ring-2 focus:ring-[#073763]/10 transition-all min-h-[100px] resize-none"
+                       className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl font-medium text-sm outline-none focus:ring-2 focus:ring-[#073763]/20 transition-all min-h-[100px] resize-none"
                        value={newMatch.memo}
                        onChange={(e) => setNewMatch({...newMatch, memo: e.target.value})}
                      />
                    </div>
                 </div>
               )}
+
+              {matchFormError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold">
+                  {matchFormError}
+                </div>
+              )}
             </div>
-            <div className="p-6 border-t"><button onClick={handleSaveMatch} className="w-full bg-[#073763] text-white py-4 rounded-2xl font-black shadow-lg active:scale-95 transition-all">기록 저장하기</button></div>
+            <div className="p-4 sm:p-6 border-t border-slate-100"><button onClick={handleSaveMatch} className="w-full min-h-[48px] bg-[#073763] text-white py-3.5 rounded-2xl font-bold shadow-lg active:scale-[0.99] transition-all">기록 저장하기</button></div>
           </div>
         </div>
       )}
       {selectedMatchDetail && <MatchDetailModal match={selectedMatchDetail} onClose={() => setSelectedMatchDetail(null)} />}
+      <PWAInstallModal isOpen={showPWAGuideModal} onClose={() => setShowPWAGuideModal(false)} />
+      <OfflineIndicator />
     </div>
   );
 };

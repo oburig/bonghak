@@ -4,6 +4,7 @@ import { FORMATIONS } from '../constants';
 import { FormationType, Member } from '../types';
 import { RefreshCcw, X, Users } from 'lucide-react';
 import { MemberSelector } from './MemberSelector';
+import { MemberAvatar } from './MemberAvatar';
 
 interface Props {
   members: Member[];
@@ -110,18 +111,22 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
   };
 
   return (
-    <div className="flex flex-col gap-4 p-4 bg-white rounded-xl shadow-sm border border-gray-100">
-      <div className="flex justify-between items-center">
+    <div className="flex flex-col gap-4 p-4 sm:p-5 bg-white rounded-2xl shadow-sm border border-slate-200/80">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
-          <h2 className="text-xl font-bold text-[#073763]">전술 대형(친선게임용)</h2>
-          <p className="text-[10px] text-gray-400 font-medium">번호 클릭: 선수 배정 / 드래그: 위치 이동</p>
+          <h2 className="text-lg sm:text-xl font-bold text-[#073763]">전술 대형 (친선게임용)</h2>
+          <p className="text-xs text-slate-500 font-medium mt-0.5">번호 클릭: 선수 배정 · 드래그: 위치 이동</p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={handleReset} className="p-2 bg-gray-100 rounded-lg text-gray-500 active:scale-90 transition-transform">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={handleReset}
+            aria-label="포메이션 초기화"
+            className="min-w-[40px] min-h-[40px] p-2 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600 active:scale-95 transition-all flex items-center justify-center"
+          >
             <RefreshCcw className="w-4 h-4" />
           </button>
           <select 
-            className="p-2 border rounded-lg bg-gray-50 text-sm focus:ring-2 focus:ring-[#073763] outline-none font-bold text-[#073763]"
+            className="min-h-[40px] px-3 py-2 border border-slate-200 rounded-xl bg-slate-50 text-sm focus:ring-2 focus:ring-[#073763] outline-none font-bold text-[#073763]"
             value={formation}
             onChange={(e) => setFormation(e.target.value as FormationType)}
           >
@@ -134,7 +139,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
 
       <div 
         ref={containerRef}
-        className="relative w-full aspect-[3/4] soccer-field rounded-lg border-4 border-white/20 overflow-hidden shadow-inner touch-none"
+        className="relative w-full max-w-[440px] mx-auto aspect-[3/4] soccer-field rounded-2xl border-4 border-white/25 overflow-hidden shadow-inner touch-none"
       >
         {/* Field Markings */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-1/2 h-1/6 border-b-2 border-x-2 border-white/40" />
@@ -163,17 +168,21 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
                 assignedMember ? 'border-yellow-400 bg-white' : 'border-white bg-[#073763] hover:bg-[#0a4a84]'
               }`}>
                 {assignedMember ? (
-                  <img src={assignedMember.photo} className="w-full h-full object-cover pointer-events-none" alt={assignedMember.name} />
+                  <MemberAvatar
+                    src={assignedMember.photo}
+                    name={assignedMember.name}
+                    className="w-full h-full rounded-full pointer-events-none border-0"
+                  />
                 ) : (
                   <span className="text-white text-xs font-black">{displayLabel}</span>
                 )}
               </div>
               {assignedMember ? (
-                <div className="bg-[#073763]/90 text-white text-[9px] font-bold px-2 py-0.5 rounded-full mt-1 whitespace-nowrap shadow-sm border border-white/20">
+                <div className="bg-[#073763]/95 text-white text-[10px] font-bold px-2 py-0.5 rounded-md mt-1 whitespace-nowrap shadow-sm border border-white/20">
                   {assignedMember.name}
                 </div>
               ) : (
-                <div className="bg-black/40 text-white text-[8px] font-bold px-1.5 rounded mt-1">
+                <div className="bg-black/45 text-white text-[9px] font-bold px-1.5 py-0.5 rounded mt-1">
                   선택
                 </div>
               )}
@@ -183,16 +192,16 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
       </div>
       
       {showMemberPicker !== null && (
-        <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl w-full max-w-sm h-[80vh] flex flex-col overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200">
-            <div className="p-5 flex justify-between items-center border-b">
+        <div className="fixed inset-0 bg-black/60 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-md h-[82vh] sm:h-[75vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="p-4 sm:p-5 flex justify-between items-center border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-[#073763]" />
-                <h3 className="text-lg font-black text-[#073763]">
+                <h3 className="text-lg font-bold text-[#073763]">
                   {showMemberPicker === 0 ? '골키퍼' : `${showMemberPicker}번 포지션`} 선수 배정
                 </h3>
               </div>
-              <button onClick={() => setShowMemberPicker(null)} className="p-2 bg-gray-100 rounded-full text-gray-500"><X className="w-5 h-5"/></button>
+              <button onClick={() => setShowMemberPicker(null)} className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-slate-100 rounded-full text-slate-500 hover:bg-slate-200 transition-colors" aria-label="닫기"><X className="w-5 h-5"/></button>
             </div>
             <div className="flex-1 overflow-hidden">
               <MemberSelector 

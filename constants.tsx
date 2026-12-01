@@ -7,7 +7,7 @@ export const INITIAL_MEMBERS: Member[] = Array.from({ length: 80 }).map((_, i) =
   phone: `010-1234-${String(5000 + i).padStart(4, '0')}`,
   position: i % 4 === 0 ? Position.FW : i % 4 === 1 ? Position.MF : i % 4 === 2 ? Position.DF : Position.GK,
   clubRole: ClubRole.MEMBER,
-  photo: `https://picsum.photos/seed/${i + 1}/200`
+  photo: ''
 }));
 
 export const FORMATIONS = {
