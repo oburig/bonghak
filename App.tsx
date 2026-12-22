@@ -246,18 +246,39 @@ const App: React.FC = () => {
       }
 
       if (data && data.accountingSettings && typeof data.accountingSettings === 'object' && Object.keys(data.accountingSettings).length > 0) {
-        const parsedAuthorizedUsers = data.accountingSettings.authorizedUsers
-          ? safeJsonParse(data.accountingSettings.authorizedUsers)
-          : null;
+        const remote = data.accountingSettings;
+        const rawAuthCandidate =
+          remote.authorizedUsers !== undefined && remote.authorizedUsers !== ''
+            ? remote.authorizedUsers
+            : remote[''] !== undefined && remote[''] !== ''
+            ? remote['']
+            : null;
+        const parsedRaw = rawAuthCandidate !== null ? safeJsonParse(rawAuthCandidate) : null;
+        const normalizedAuthorizedUsers =
+          parsedRaw !== null
+            ? parsedRaw
+                .filter((u: any) => u && (u.memberId || u.memberid) && (u.pin !== undefined && u.pin !== ''))
+                .map((u: any) => ({
+                  memberId: String(u.memberId ?? u.memberid),
+                  pin: String(u.pin ?? ''),
+                  label: String(u.label ?? ''),
+                  addedAt: String(u.addedAt ?? ''),
+                }))
+            : null;
+
         setAccountingSettings((prev) => ({
           ...prev,
-          openingBalance: Number(data.accountingSettings.openingBalance ?? prev.openingBalance),
-          defaultDuesAmount: Number(data.accountingSettings.defaultDuesAmount ?? prev.defaultDuesAmount),
-          clubName: String(data.accountingSettings.clubName || prev.clubName),
-          defaultDrafter: String(data.accountingSettings.defaultDrafter || prev.defaultDrafter),
-          defaultApprover: String(data.accountingSettings.defaultApprover || prev.defaultApprover),
-          bankInfo: String(data.accountingSettings.bankInfo ?? prev.bankInfo),
-          authorizedUsers: parsedAuthorizedUsers !== null ? parsedAuthorizedUsers : (prev.authorizedUsers || []),
+          openingBalance: Number(remote.openingBalance ?? prev.openingBalance),
+          defaultDuesAmount: Number(remote.defaultDuesAmount ?? prev.defaultDuesAmount),
+          clubName: String(remote.clubName || prev.clubName),
+          defaultDrafter: String(remote.defaultDrafter || prev.defaultDrafter),
+          defaultApprover: String(remote.defaultApprover || prev.defaultApprover),
+          bankInfo: String(remote.bankInfo ?? prev.bankInfo),
+          updatedAt: String(remote.updatedAt || prev.updatedAt || ''),
+          authorizedUsers:
+            normalizedAuthorizedUsers !== null
+              ? normalizedAuthorizedUsers
+              : prev.authorizedUsers || [],
         }));
       }
 

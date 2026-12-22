@@ -21,8 +21,18 @@ function ensureSheet(ss, name) {
   if (!sheet) {
     sheet = ss.insertSheet(name);
   }
-  if (sheet.getLastRow() === 0 && SHEET_HEADERS[name]) {
-    sheet.appendRow(SHEET_HEADERS[name]);
+  const headers = SHEET_HEADERS[name];
+  if (!headers) return sheet;
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(headers);
+  } else {
+    const colCount = Math.max(sheet.getLastColumn(), headers.length);
+    const row1 = sheet.getRange(1, 1, 1, colCount).getValues()[0];
+    headers.forEach(function (h, idx) {
+      if (!row1[idx] || row1[idx].toString().trim() === '') {
+        sheet.getRange(1, idx + 1).setValue(h);
+      }
+    });
   }
   return sheet;
 }
