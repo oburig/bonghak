@@ -11,7 +11,7 @@
     <meta name="theme-color" content="#073763">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="봉학매니저">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -58,6 +58,10 @@
         table {
             font-family: var(--app-font);
         }
+        html,
+        body {
+            overscroll-behavior-y: contain;
+        }
         body {
             background-color: var(--canvas);
             color: var(--ink);
@@ -90,8 +94,17 @@
             backdrop-filter: blur(12px);
             -webkit-backdrop-filter: blur(12px);
         }
+        .safe-pt {
+            padding-top: constant(safe-area-inset-top);
+            padding-top: env(safe-area-inset-top, 0px) !important;
+        }
         .safe-pb {
-            padding-bottom: env(safe-area-inset-bottom);
+            padding-bottom: constant(safe-area-inset-bottom);
+            padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+        }
+        .safe-px {
+            padding-left: max(0px, env(safe-area-inset-left, 0px));
+            padding-right: max(0px, env(safe-area-inset-right, 0px));
         }
         .no-scrollbar::-webkit-scrollbar {
             display: none;

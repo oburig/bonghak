@@ -1,12 +1,13 @@
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { LayoutDashboard, Users, Trophy, PlayCircle, Shield, MessageCircle, Phone, Plus, Camera, Send, Edit2, Trash2, X, User, Hash, Calendar, RefreshCw, Loader2, Briefcase, WifiOff, Cloud, MapPin, Tag, AlertCircle, Info, Swords, Medal, Search, Filter, ChevronRight, Target, Award, Footprints, Image as ImageIcon, Lock, CheckCircle2, FileText, CircleDot, Wallet } from 'lucide-react';
+import { LayoutDashboard, Users, Trophy, PlayCircle, Shield, MessageCircle, Phone, Plus, Camera, Send, Edit2, Trash2, X, User, Hash, Calendar, RefreshCw, Loader2, Briefcase, WifiOff, Cloud, MapPin, Tag, AlertCircle, Info, Swords, Medal, Search, Filter, ChevronRight, Target, Award, Footprints, Image as ImageIcon, Lock, LogOut, CheckCircle2, FileText, CircleDot, Wallet } from 'lucide-react';
 import { Member, Match, MatchRecord, Position, ClubRole, PersonalStats, AccountingTransaction, DuesPayment, AccountingSettings, PaymentMethod } from './types';
 import { INITIAL_MEMBERS } from './constants';
 import { TacticsBoard } from './components/TacticsBoard';
 import { MemberSelector } from './components/MemberSelector';
 import { MemberAvatar } from './components/MemberAvatar';
 import { PWAInstallButton, KakaoInAppBanner, PWAInstallModal, OfflineIndicator } from './components/PWAInstallUI';
+import { PullToRefresh } from './components/PullToRefresh';
 import { AccountingSection } from './components/AccountingSection';
 import { AccountingAuthModal, ActiveAccountingUser } from './components/accounting/AccountingAuthModal';
 import { DEFAULT_ACCOUNTING_SETTINGS, formatKRW, formatKoreanYearMonth, generateVoucherNo } from './utils/accounting';
@@ -86,6 +87,8 @@ const App: React.FC = () => {
   });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [isPullRefreshing, setIsPullRefreshing] = useState(false);
+  const loadingRef = useRef(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showMatchForm, setShowMatchForm] = useState(false);
@@ -168,9 +171,10 @@ const App: React.FC = () => {
     } catch (e) { return []; }
   };
 
-  const fetchData = useCallback(async () => {
-    if (loading) return;
-    setLoading(true);
+  const fetchData = useCallback(async (silent = false): Promise<boolean> => {
+    if (loadingRef.current) return false;
+    loadingRef.current = true;
+    if (!silent) setLoading(true);
     setSyncStatus('idle');
     try {
       const response = await fetch(GOOGLE_SCRIPT_URL, { method: 'GET', cache: 'no-store', mode: 'cors' });
@@ -258,12 +262,59 @@ const App: React.FC = () => {
       }
 
       setSyncStatus('success');
+      return true;
     } catch (error: any) {
       setSyncStatus('error');
-    } finally { setLoading(false); }
-  }, [loading]);
+      return false;
+    } finally {
+      loadingRef.current = false;
+      if (!silent) setLoading(false);
+    }
+  }, []);
 
-  useEffect(() => { fetchData(); }, []);
+  const handleAppRefresh = useCallback(async (fromPull = false) => {
+    if (fromPull) {
+      setIsPullRefreshing(true);
+    }
+    try {
+      let updatedSW = false;
+      if ('serviceWorker' in navigator) {
+        try {
+          const registrations = await navigator.serviceWorker.getRegistrations();
+          for (const reg of registrations) {
+            await reg.update();
+            if (reg.waiting) {
+              reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              updatedSW = true;
+            }
+          }
+        } catch {
+          // ignore SW update check errors in restricted contexts
+        }
+      }
+
+      if (updatedSW) {
+        showToast('새 버전이 확인되어 업데이트합니다...');
+        setTimeout(() => {
+          window.location.reload();
+        }, 500);
+        return;
+      }
+
+      const ok = await fetchData(fromPull);
+      if (ok) {
+        showToast(fromPull ? '최신 버전 및 데이터를 확인했습니다.' : '최신 데이터로 새로고침했습니다.');
+      } else {
+        showToast('네트워크 상태를 확인해 주세요.');
+      }
+    } finally {
+      if (fromPull) {
+        setIsPullRefreshing(false);
+      }
+    }
+  }, [fetchData, showToast]);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   const syncToSheet = async (payload: any, refetchAfter = true) => {
     setLoading(true);
@@ -1129,9 +1180,7 @@ const App: React.FC = () => {
   ];
 
   const handleTabSelect = (tabId: string) => {
-    if (tabId === 'members') {
-      checkAuth('tab', 'members');
-    } else if (tabId === 'accounting') {
+    if (tabId === 'accounting') {
       if (isAuthorized || accountingUser) {
         setActiveTab('accounting');
       } else {
@@ -1143,11 +1192,11 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#f4f6f9] relative pb-20 md:pb-10">
+    <div className="flex flex-col min-h-screen bg-[#f4f6f9] relative pb-24 md:pb-10">
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto z-[95] bg-[#041e38] border border-white/10 text-white px-4 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-bold flex items-center gap-2 max-w-md ml-auto no-print"
+          className="fixed bottom-24 md:bottom-6 right-4 left-4 md:left-auto z-[95] bg-[#041e38] border border-white/10 text-white px-4 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-bold flex items-center gap-2 max-w-md ml-auto no-print"
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
@@ -1163,18 +1212,18 @@ const App: React.FC = () => {
         </div>
       )}
 
-      <header className="bg-[#073763] text-white sticky top-0 z-30 border-b border-white/10 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+      <header className="bg-[#073763] text-white sticky top-0 z-40 border-b border-white/10 safe-pt safe-px no-print">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-8">
           <button
             onClick={() => setActiveTab('dashboard')}
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus:outline-none group"
+            className="flex items-center gap-2 whitespace-nowrap shrink-0 focus:outline-none group min-w-0"
           >
-            <span className="w-8 h-8 rounded-lg bg-white/12 border border-white/15 flex items-center justify-center group-hover:bg-white/20 transition-colors">
+            <span className="w-8 h-8 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center group-hover:bg-white/25 transition-colors shrink-0">
               <Shield className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 text-white" />
             </span>
-            <span className="flex flex-col items-start leading-none">
-              <span className="text-sm sm:text-base font-extrabold tracking-tight">BongHak Manager</span>
-              <span className="hidden sm:block text-[10px] font-medium text-white/60 mt-0.5 tracking-wide">봉학축구회</span>
+            <span className="flex flex-col items-start leading-none min-w-0">
+              <span className="text-sm sm:text-base font-extrabold tracking-tight text-white">BongHak Manager</span>
+              <span className="hidden sm:block text-[10px] font-medium text-white/75 mt-0.5 tracking-wide">봉학축구회</span>
             </span>
           </button>
 
@@ -1188,7 +1237,7 @@ const App: React.FC = () => {
                   className={`relative h-full px-4 text-sm font-bold whitespace-nowrap shrink-0 transition-colors flex items-center ${
                     isActive
                       ? 'text-white'
-                      : 'text-white/65 hover:text-white'
+                      : 'text-white/75 hover:text-white'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -1200,20 +1249,41 @@ const App: React.FC = () => {
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton onOpenGuide={() => setShowPWAGuideModal(true)} />
+            {(isAuthorized || accountingUser) && (
+              <button
+                onClick={() => {
+                  setAccountingUser(null);
+                  setIsAuthorized(false);
+                  if (activeTab === 'accounting') {
+                    setActiveTab('dashboard');
+                  }
+                  showToast('로그아웃(잠금)되었습니다.');
+                }}
+                aria-label="로그아웃"
+                title="로그아웃 / 잠금"
+                className="min-w-[38px] min-h-[38px] px-2 sm:px-2.5 bg-white/10 hover:bg-white/20 border border-white/15 rounded-xl transition-colors flex items-center justify-center gap-1 shrink-0 text-white"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline text-xs font-bold whitespace-nowrap">잠금</span>
+              </button>
+            )}
             <button
-              onClick={fetchData}
+              onClick={() => void handleAppRefresh(false)}
               aria-label="새로고침"
-              className="min-w-[38px] min-h-[38px] p-2 hover:bg-white/10 rounded-xl transition-colors flex items-center justify-center shrink-0"
+              title="최신 데이터·버전 확인"
+              className="min-w-[38px] min-h-[38px] p-2 hover:bg-white/15 rounded-xl transition-colors flex items-center justify-center shrink-0 text-white"
             >
-              <RefreshCw className={`w-4 h-4 sm:w-5 sm:h-5 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 sm:w-5 sm:h-5 ${loading || isPullRefreshing ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
+      <PullToRefresh onRefresh={() => handleAppRefresh(true)} isRefreshing={isPullRefreshing} />
+
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 safe-px">
         <KakaoInAppBanner onOpenGuide={() => setShowPWAGuideModal(true)} />
 
         {activeTab === 'dashboard' && (
@@ -1567,17 +1637,19 @@ const App: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex gap-1.5 shrink-0">
-                    <button
-                      onClick={() => {
-                        setMemberFormError(null);
-                        setEditingMember(m);
-                        setShowMemberForm(true);
-                      }}
-                      aria-label={`${m.name} 정보 수정`}
-                      className="min-w-[38px] min-h-[38px] flex items-center justify-center bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl transition-colors"
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </button>
+                    {(isAuthorized || accountingUser) && (
+                      <button
+                        onClick={() => {
+                          setMemberFormError(null);
+                          setEditingMember(m);
+                          setShowMemberForm(true);
+                        }}
+                        aria-label={`${m.name} 정보 수정`}
+                        className="min-w-[38px] min-h-[38px] flex items-center justify-center bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl transition-colors"
+                      >
+                        <Edit2 className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       onClick={() => window.location.href = `sms:${m.phone}`}
                       aria-label={`${m.name} 문자 보내기`}
@@ -1794,23 +1866,25 @@ const App: React.FC = () => {
         )}
       </main>
 
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 flex justify-around items-center h-16 safe-pb z-30 no-print">
-        {navTabs.map(tab => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button 
-              key={tab.id} 
-              onClick={() => handleTabSelect(tab.id)} 
-              className={`relative flex flex-col items-center justify-center gap-0.5 flex-1 h-full min-h-[48px] transition-colors ${isActive ? 'text-[#073763]' : 'text-slate-400'}`}
-            >
-              {isActive && (
-                <span className="absolute top-0 left-3.5 right-3.5 h-[2px] rounded-b-full bg-[#073763]" />
-              )}
-              <tab.icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5px]' : 'stroke-2'}`} />
-              <span className={`text-[11px] font-bold ${isActive ? 'opacity-100' : 'opacity-75'}`}>{tab.label}</span>
-            </button>
-          );
-        })}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 safe-pb safe-px z-40 no-print">
+        <div className="flex justify-around items-stretch h-[60px]">
+          {navTabs.map(tab => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button 
+                key={tab.id} 
+                onClick={() => handleTabSelect(tab.id)} 
+                className={`relative flex flex-col items-center justify-center gap-0.5 flex-1 h-full min-h-[48px] transition-colors ${isActive ? 'text-[#073763]' : 'text-slate-500'}`}
+              >
+                {isActive && (
+                  <span className="absolute top-0 left-3.5 right-3.5 h-[2px] rounded-b-full bg-[#073763]" />
+                )}
+                <tab.icon className={`w-5 h-5 ${isActive ? 'stroke-[2.5px]' : 'stroke-2'}`} />
+                <span className={`text-[11px] font-bold ${isActive ? 'opacity-100' : 'opacity-80'}`}>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {showPasswordModal && (
