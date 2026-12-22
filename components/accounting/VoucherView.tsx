@@ -157,8 +157,10 @@ export const VoucherView: React.FC<VoucherViewProps> = ({
                 <button
                   key={tx.id}
                   onClick={() => setSelectedId(tx.id)}
-                  className={`w-full text-left p-3.5 transition-colors ${
-                    isSelected ? 'bg-[#073763]/5' : 'hover:bg-slate-50'
+                  className={`w-full text-left p-3.5 transition-colors relative ${
+                    isSelected
+                      ? 'bg-[#073763]/[0.06] border-l-[3px] border-l-[#073763]'
+                      : 'hover:bg-slate-50 border-l-[3px] border-l-transparent'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-xs tabular-nums">

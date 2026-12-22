@@ -348,9 +348,17 @@ export const DuesView: React.FC<DuesViewProps> = ({
           <div className="text-xs text-slate-400 mt-1">{formatKoreanYearMonth(targetMonth)}</div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <div className="text-xs font-semibold text-slate-500">납부 완료</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-500">납부 완료</span>
+            <span className="text-xs font-bold text-[#059669]">{summary.rate.toFixed(1)}%</span>
+          </div>
           <div className="text-2xl font-bold text-emerald-700 mt-1">{summary.paidCount}명</div>
-          <div className="text-xs text-emerald-600/90 mt-1">납부율 {summary.rate.toFixed(1)}%</div>
+          <div className="h-1.5 w-full rounded-full bg-slate-100 mt-2 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#059669] transition-all duration-500"
+              style={{ width: `${Math.min(100, summary.rate)}%` }}
+            />
+          </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
           <div className="text-xs font-semibold text-slate-500">미납 인원</div>
@@ -359,7 +367,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
             예상 미수금 {formatKRW(summary.unpaidCount * (Number(defaultAmount) || 10000))}
           </div>
         </div>
-        <div className="bg-[#073763] text-white rounded-2xl p-4">
+        <div className="club-hero-surface text-white rounded-2xl p-4">
           <div className="text-xs font-semibold text-white/75">당월 수납 총액</div>
           <div className="text-2xl font-bold mt-1">{formatKRW(summary.totalCollected)}</div>
           <div className="text-xs text-white/70 mt-1">회계장부 자동 반영</div>
@@ -566,6 +574,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
           aria-modal="true"
         >
           <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2.5 sm:hidden" />
             <div className="p-5 flex items-center justify-between border-b border-slate-100">
               <div>
                 <h3 className="text-lg font-bold text-[#073763]">회비 납부 등록</h3>
@@ -689,6 +698,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
           aria-modal="true"
         >
           <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2.5 sm:hidden" />
             <div className="p-5 flex items-center justify-between border-b border-slate-100">
               <div>
                 <h3 className="text-lg font-bold text-[#073763]">

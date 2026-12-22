@@ -29,7 +29,7 @@ import { ReportView } from './accounting/ReportView';
 import { TransactionFormModal } from './accounting/TransactionFormModal';
 import { ActiveAccountingUser } from './accounting/AccountingAuthModal';
 import { MemberAvatar } from './MemberAvatar';
-import { formatKRW } from '../utils/accounting';
+import { formatKRW, getKSTYearMonth } from '../utils/accounting';
 
 interface AccountingSectionProps {
   members: Member[];
@@ -109,6 +109,17 @@ export const AccountingSection: React.FC<AccountingSectionProps> = ({
     );
     return (Number(settings.openingBalance) || 0) + net;
   }, [transactions, settings.openingBalance]);
+
+  const currentMonthDues = useMemo(() => {
+    const ym = getKSTYearMonth();
+    const paidIds = new Set(
+      duesPayments.filter((d) => d.month === ym).map((d) => d.memberId)
+    );
+    const total = members.length;
+    const paid = members.filter((m) => paidIds.has(m.id)).length;
+    const rate = total > 0 ? Math.round((paid / total) * 100) : 0;
+    return { ym, paid, total, rate };
+  }, [duesPayments, members]);
 
   const openAddTx = (type: TransactionType) => {
     onRequireAuth(() => {
@@ -239,21 +250,38 @@ export const AccountingSection: React.FC<AccountingSectionProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* 상단 회계 헤더 + 총 잔액 + 설정 */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-[#073763]">
-            {settings.clubName} 회계시스템
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            현재 총 잔액 <strong className="text-[#073763]">{formatKRW(currentBalance)}</strong>
-            {settings.bankInfo ? ` · ${settings.bankInfo}` : ''}
-          </p>
+      {/* 상단 회계 헤더 + 총 잔액 + 당월 수납률 */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-extrabold text-[#073763] tracking-tight truncate">
+              {settings.clubName} 회계시스템
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
+              현재 총 잔액 <strong className="text-[#073763] font-black">{formatKRW(currentBalance)}</strong>
+              {settings.bankInfo ? ` · ${settings.bankInfo}` : ''}
+            </p>
+          </div>
+
+          <div className="hidden sm:block w-px h-9 bg-slate-200 shrink-0" />
+
+          <div className="min-w-[160px] max-w-[220px] tabular-nums">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 mb-1">
+              <span>{Number(currentMonthDues.ym.slice(5))}월 회비 수납률</span>
+              <span className="text-[#059669]">{currentMonthDues.paid}/{currentMonthDues.total}명 ({currentMonthDues.rate}%)</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#059669] transition-all duration-500"
+                style={{ width: `${Math.min(100, currentMonthDues.rate)}%` }}
+              />
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {currentUser && (
-            <div className="min-h-[40px] px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap">
+            <div className="min-h-[38px] px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap">
               <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
               <span>
                 {currentUser.name}
@@ -263,14 +291,14 @@ export const AccountingSection: React.FC<AccountingSectionProps> = ({
           )}
           <button
             onClick={() => openSettings('access')}
-            className="min-h-[40px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[38px] px-3 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors"
           >
             <Settings className="w-4 h-4" />
             <span>권한·설정</span>
           </button>
           <button
             onClick={onLockAccounting}
-            className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[38px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>잠금</span>

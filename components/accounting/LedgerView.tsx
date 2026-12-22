@@ -276,7 +276,7 @@ export const LedgerView: React.FC<LedgerViewProps> = ({
             -{formatKRW(ledger.totalExpense)}
           </div>
         </div>
-        <div className="bg-[#073763] text-white rounded-2xl p-4">
+        <div className="club-hero-surface text-white rounded-2xl p-4">
           <div className="text-xs font-semibold text-white/75">현재 잔액 (차기이월)</div>
           <div className="text-xl sm:text-2xl font-bold mt-1">
             {formatKRW(ledger.endingBalance)}

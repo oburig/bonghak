@@ -276,7 +276,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 {formatKRW(netChange)}
               </div>
             </div>
-            <div className="col-span-2 lg:col-span-1 bg-[#073763] text-white rounded-xl p-4">
+            <div className="col-span-2 lg:col-span-1 club-hero-surface text-white rounded-xl p-4 print:bg-[#073763]">
               <div className="text-xs text-white/75 font-semibold">차기이월금 (잔액)</div>
               <div className="text-lg font-bold mt-1">{formatKRW(ledger.endingBalance)}</div>
             </div>
