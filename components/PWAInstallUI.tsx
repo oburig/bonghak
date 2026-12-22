@@ -171,12 +171,12 @@ export const PWAInstallModal: React.FC<PWAInstallModalProps> = ({ isOpen, onClos
           <div className="flex items-center gap-3">
             <img
               src="/pwa-192x192.png"
-              alt="BongHak Manager 앱 아이콘"
+              alt="봉학축구회 앱 아이콘"
               className="w-12 h-12 rounded-2xl border border-white/20 shadow-sm shrink-0"
             />
             <div>
               <h3 id="pwa-guide-title" className="text-lg font-bold leading-snug">
-                봉학매니저 앱 설치하기
+                봉학축구회 앱 설치하기
               </h3>
               <p className="text-xs text-white/75 mt-0.5">
                 스토어 없이 홈 화면에서 전체화면 앱처럼 사용

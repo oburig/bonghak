@@ -9,8 +9,6 @@ import {
   Undo2,
   X,
   Download,
-  CheckSquare,
-  Square,
 } from 'lucide-react';
 import {
   AccountingSettings,
@@ -43,13 +41,6 @@ interface DuesViewProps {
     paymentMethod: PaymentMethod;
     memo?: string;
   }) => void;
-  onBatchRecordDues: (payload: {
-    members: Member[];
-    month: string;
-    date: string;
-    amount: number;
-    paymentMethod: PaymentMethod;
-  }) => void;
   onCancelDues: (payment: DuesPayment) => void;
 }
 
@@ -61,7 +52,6 @@ export const DuesView: React.FC<DuesViewProps> = ({
   settings,
   onRequireAuth,
   onRecordDues,
-  onBatchRecordDues,
   onCancelDues,
 }) => {
   const [targetMonth, setTargetMonth] = useState<string>(getKSTYearMonth());
@@ -75,7 +65,6 @@ export const DuesView: React.FC<DuesViewProps> = ({
   const [defaultMethod, setDefaultMethod] = useState<PaymentMethod>('계좌이체');
   const [searchTerm, setSearchTerm] = useState('');
   const [filter, setFilter] = useState<DuesFilter>('all');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // 상세 납부 모달 상태
   const [detailTargetMember, setDetailTargetMember] = useState<Member | null>(null);
@@ -84,7 +73,6 @@ export const DuesView: React.FC<DuesViewProps> = ({
     settings.defaultDuesAmount || 10000
   );
   const [detailMethod, setDetailMethod] = useState<PaymentMethod>('계좌이체');
-  const [detailMonthsCount, setDetailMonthsCount] = useState<number>(1);
   const [detailMemo, setDetailMemo] = useState<string>('');
   const [detailError, setDetailError] = useState<string | null>(null);
 
@@ -140,37 +128,11 @@ export const DuesView: React.FC<DuesViewProps> = ({
     });
   }, [members, paymentByMember, filter, searchTerm]);
 
-  const unpaidVisibleIds = useMemo(
-    () =>
-      filteredMembers
-        .filter((m) => (paymentByMember[m.id] || []).length === 0)
-        .map((m) => m.id),
-    [filteredMembers, paymentByMember]
-  );
-
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const toggleSelectAllUnpaid = () => {
-    const allSelected =
-      unpaidVisibleIds.length > 0 &&
-      unpaidVisibleIds.every((id) => selectedIds.includes(id));
-    if (allSelected) {
-      setSelectedIds((prev) => prev.filter((id) => !unpaidVisibleIds.includes(id)));
-    } else {
-      setSelectedIds(Array.from(new Set([...selectedIds, ...unpaidVisibleIds])));
-    }
-  };
-
   const handleOpenDetailPay = (member: Member) => {
     setDetailTargetMember(member);
     setDetailDate(defaultDate || getKSTDate());
     setDetailAmount(Number(defaultAmount) || 10000);
     setDetailMethod(defaultMethod);
-    setDetailMonthsCount(1);
     setDetailMemo('');
     setDetailError(null);
   };
@@ -186,39 +148,17 @@ export const DuesView: React.FC<DuesViewProps> = ({
       setDetailError('납부금액은 0원보다 커야 합니다.');
       return;
     }
-    const months: string[] = [];
-    for (let i = 0; i < detailMonthsCount; i++) {
-      months.push(shiftYearMonth(targetMonth, i));
-    }
 
     onRequireAuth(() => {
       onRecordDues({
         member: detailTargetMember,
-        months,
+        months: [targetMonth],
         date: detailDate,
         amountPerMonth: amt,
         paymentMethod: detailMethod,
         memo: detailMemo.trim(),
       });
       setDetailTargetMember(null);
-    });
-  };
-
-  const handleBatchPay = () => {
-    const targets = members.filter(
-      (m) =>
-        selectedIds.includes(m.id) && (paymentByMember[m.id] || []).length === 0
-    );
-    if (targets.length === 0) return;
-    onRequireAuth(() => {
-      onBatchRecordDues({
-        members: targets,
-        month: targetMonth,
-        date: defaultDate || getKSTDate(),
-        amount: Number(defaultAmount) || 10000,
-        paymentMethod: defaultMethod,
-      });
-      setSelectedIds([]);
     });
   };
 
@@ -253,10 +193,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <button
-              onClick={() => {
-                setTargetMonth(shiftYearMonth(targetMonth, -1));
-                setSelectedIds([]);
-              }}
+              onClick={() => setTargetMonth(shiftYearMonth(targetMonth, -1))}
               aria-label="이전 달"
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
             >
@@ -270,7 +207,6 @@ export const DuesView: React.FC<DuesViewProps> = ({
                 onChange={(e) => {
                   if (e.target.value) {
                     setTargetMonth(e.target.value);
-                    setSelectedIds([]);
                   }
                 }}
                 aria-label="납부 대상 월 선택"
@@ -278,20 +214,14 @@ export const DuesView: React.FC<DuesViewProps> = ({
               />
             </div>
             <button
-              onClick={() => {
-                setTargetMonth(shiftYearMonth(targetMonth, 1));
-                setSelectedIds([]);
-              }}
+              onClick={() => setTargetMonth(shiftYearMonth(targetMonth, 1))}
               aria-label="다음 달"
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
             <button
-              onClick={() => {
-                setTargetMonth(getKSTYearMonth());
-                setSelectedIds([]);
-              }}
+              onClick={() => setTargetMonth(getKSTYearMonth())}
               className="min-h-[40px] px-3 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 whitespace-nowrap shrink-0"
             >
               이번달
@@ -374,7 +304,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
         </div>
       </div>
 
-      {/* 검색 + 필터 + 일괄 납부 바 */}
+      {/* 검색 + 필터 */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-fit">
           {[
@@ -407,19 +337,6 @@ export const DuesView: React.FC<DuesViewProps> = ({
               className="w-full min-h-[42px] pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold outline-none focus:ring-2 focus:ring-[#073763]/20"
             />
           </div>
-          {unpaidVisibleIds.length > 0 && (
-            <button
-              onClick={toggleSelectAllUnpaid}
-              className="min-h-[42px] px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              {unpaidVisibleIds.every((id) => selectedIds.includes(id)) ? (
-                <CheckSquare className="w-4 h-4 text-[#073763]" />
-              ) : (
-                <Square className="w-4 h-4 text-slate-400" />
-              )}
-              <span>미납 전체선택</span>
-            </button>
-          )}
           <button
             onClick={handleExportCSV}
             className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center gap-1.5 whitespace-nowrap shrink-0"
@@ -430,30 +347,6 @@ export const DuesView: React.FC<DuesViewProps> = ({
         </div>
       </div>
 
-      {/* 일괄 납부 실행 바 */}
-      {selectedIds.length > 0 && (
-        <div className="bg-[#073763] text-white rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs sm:text-sm font-bold tabular-nums">
-            선택된 미납 회원 {selectedIds.length}명 · 총 {formatKRW(selectedIds.length * (Number(defaultAmount) || 10000))} ({defaultDate})
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setSelectedIds([])}
-              className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold"
-            >
-              선택 해제
-            </button>
-            <button
-              onClick={handleBatchPay}
-              className="min-h-[40px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Check className="w-4 h-4" />
-              <span>선택 회원 일괄 납부</span>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* 회원별 회비 납부 리스트 */}
       <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
         {filteredMembers.map((member) => {
@@ -461,7 +354,6 @@ export const DuesView: React.FC<DuesViewProps> = ({
           const isPaid = memberPayments.length > 0;
           const totalPaid = memberPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
           const latestPayment = memberPayments[memberPayments.length - 1];
-          const isSelected = selectedIds.includes(member.id);
 
           return (
             <div
@@ -471,23 +363,6 @@ export const DuesView: React.FC<DuesViewProps> = ({
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                {!isPaid ? (
-                  <button
-                    onClick={() => toggleSelect(member.id)}
-                    aria-label={`${member.name} 선택`}
-                    className="min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-slate-400 hover:text-[#073763] shrink-0"
-                  >
-                    {isSelected ? (
-                      <CheckSquare className="w-5 h-5 text-[#073763]" />
-                    ) : (
-                      <Square className="w-5 h-5" />
-                    )}
-                  </button>
-                ) : (
-                  <div className="w-8 h-8 flex items-center justify-center shrink-0 text-emerald-600">
-                    <Check className="w-5 h-5 stroke-[2.5px]" />
-                  </div>
-                )}
 
                 <MemberAvatar
                   src={member.photo}
@@ -505,7 +380,8 @@ export const DuesView: React.FC<DuesViewProps> = ({
                   </div>
                   <div className="text-xs mt-0.5 tabular-nums">
                     {isPaid ? (
-                      <span className="text-emerald-700 font-semibold">
+                      <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                        <Check className="w-3.5 h-3.5 stroke-[2.5px] shrink-0" />
                         납부완료 · {latestPayment.date} · {formatKRW(totalPaid)} · {latestPayment.paymentMethod}
                         {latestPayment.memo ? ` · ${latestPayment.memo}` : ''}
                       </span>
@@ -518,7 +394,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 pl-11 sm:pl-0 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 pl-[52px] sm:pl-0 shrink-0">
                 <button
                   onClick={() => {
                     setHistoryMember(member);
@@ -566,7 +442,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
         )}
       </div>
 
-      {/* 상세 / 다개월 납부 모달 */}
+      {/* 상세 납부 모달 */}
       {detailTargetMember && (
         <div
           className="fixed inset-0 bg-black/60 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm"
@@ -605,7 +481,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1.5">월 납부금액 (원)</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">납부금액</label>
                   <input
                     type="number"
                     min={0}
@@ -631,36 +507,10 @@ export const DuesView: React.FC<DuesViewProps> = ({
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1.5">
-                  납부 개월 수 (선납 지원)
-                </label>
-                <div className="flex items-center gap-1.5">
-                  {[1, 2, 3, 6, 12].map((cnt) => (
-                    <button
-                      key={cnt}
-                      type="button"
-                      onClick={() => setDetailMonthsCount(cnt)}
-                      className={`flex-1 min-h-[40px] rounded-xl text-xs font-bold border transition-colors ${
-                        detailMonthsCount === cnt
-                          ? 'bg-[#073763] text-white border-[#073763]'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {cnt}개월
-                    </button>
-                  ))}
-                </div>
-                <p className="text-xs text-slate-500 mt-1.5 tabular-nums">
-                  {detailMonthsCount > 1
-                    ? `${formatKoreanYearMonth(targetMonth)} ~ ${formatKoreanYearMonth(shiftYearMonth(targetMonth, detailMonthsCount - 1))} · 총 ${formatKRW(detailAmount * detailMonthsCount)}`
-                    : `총 수납액: ${formatKRW(detailAmount)}`}
-                </p>
-              </div>
-              <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1.5">메모 (선택)</label>
                 <input
                   type="text"
-                  placeholder="예: 카카오뱅크 입금, 선납분 등"
+                  placeholder="예: 카카오뱅크 입금 등"
                   value={detailMemo}
                   onChange={(e) => setDetailMemo(e.target.value)}
                   className="w-full min-h-[44px] px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#073763]/20"
@@ -683,7 +533,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
                 onClick={handleConfirmDetailPay}
                 className="flex-[2] min-h-[46px] rounded-2xl bg-[#073763] hover:bg-[#0a4a84] text-white text-sm font-bold"
               >
-                {formatKRW(detailAmount * detailMonthsCount)} 저장 및 연동
+                {formatKRW(detailAmount)} 저장 및 연동
               </button>
             </div>
           </div>

@@ -234,14 +234,21 @@ export const ReportView: React.FC<ReportViewProps> = ({
       <div className="print-sheet bg-white rounded-2xl border border-slate-200 p-5 sm:p-8 space-y-8">
         {/* 보고서 헤더 */}
         <div className="border-b-2 border-slate-900 pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <div className="text-xs font-bold text-slate-500">{settings.clubName} 재정 보고</div>
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-              {period.label}
-            </h2>
-            <p className="text-xs text-slate-600 mt-1.5 tabular-nums">
-              보고기간: {period.start} ~ {period.end} · 회비 납부 {duesSummary.count}건 ({duesSummary.uniqueMembers}/{members.length}명 참여)
-            </p>
+          <div className="flex items-start gap-3">
+            <img
+              src="/crest.png"
+              alt="봉학축구회 엠블럼"
+              className="w-12 h-12 sm:w-14 sm:h-14 object-contain shrink-0"
+            />
+            <div>
+              <div className="text-xs font-bold text-slate-500">{settings.clubName} 재정 보고</div>
+              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                {period.label}
+              </h2>
+              <p className="text-xs text-slate-600 mt-1.5 tabular-nums">
+                보고기간: {period.start} ~ {period.end} · 회비 납부 {duesSummary.count}건 ({duesSummary.uniqueMembers}/{members.length}명 참여)
+              </p>
+            </div>
           </div>
           <div className="text-xs text-slate-500 tabular-nums sm:text-right">
             <div>작성: {settings.defaultDrafter}</div>

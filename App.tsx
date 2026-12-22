@@ -1239,11 +1239,13 @@ const App: React.FC = () => {
             onClick={() => setActiveTab('dashboard')}
             className="flex items-center gap-2 whitespace-nowrap shrink-0 focus:outline-none group min-w-0"
           >
-            <span className="w-8 h-8 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center group-hover:bg-white/25 transition-colors shrink-0">
-              <Shield className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 text-white" />
-            </span>
+            <img
+              src="/crest.png"
+              alt="봉학축구회 F.C BongHak 엠블럼"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain drop-shadow-sm shrink-0 group-hover:scale-105 transition-transform"
+            />
             <span className="flex flex-col items-start leading-none min-w-0">
-              <span className="text-sm sm:text-base font-extrabold tracking-tight text-white">BongHak Manager</span>
+              <span className="text-sm sm:text-base font-extrabold tracking-tight text-white">F.C BongHak</span>
               <span className="hidden sm:block text-[10px] font-medium text-white/75 mt-0.5 tracking-wide">봉학축구회</span>
             </span>
           </button>
@@ -1312,8 +1314,8 @@ const App: React.FC = () => {
             <div className="lg:col-span-7 flex flex-col gap-5 sm:gap-6">
               {/* 라이벌전 히어로 스코어보드 */}
               <div className="club-hero-surface rounded-2xl sm:rounded-3xl p-5 sm:p-7 text-white relative overflow-hidden border border-[#0a4a84]/40">
-                <div className="absolute -bottom-8 -right-6 opacity-[0.07] pointer-events-none">
-                  <CircleDot className="w-48 h-48 sm:w-56 sm:h-56" />
+                <div className="absolute -bottom-6 -right-4 opacity-[0.14] pointer-events-none select-none">
+                  <img src="/crest.png" alt="" aria-hidden="true" className="w-40 h-40 sm:w-48 sm:h-48 object-contain" />
                 </div>
 
                 <div className="relative z-10 space-y-5">

@@ -49,7 +49,7 @@ interface AccountingSectionProps {
     paymentMethod: PaymentMethod;
     memo?: string;
   }) => void;
-  onBatchRecordDues: (payload: {
+  onBatchRecordDues?: (payload: {
     members: Member[];
     month: string;
     date: string;
@@ -76,7 +76,6 @@ export const AccountingSection: React.FC<AccountingSectionProps> = ({
   onRequireAuth,
   onRequireAdminAuth,
   onRecordDues,
-  onBatchRecordDues,
   onCancelDues,
   onSaveTransaction,
   onDeleteTransaction,
@@ -253,14 +252,21 @@ export const AccountingSection: React.FC<AccountingSectionProps> = ({
       {/* 상단 회계 헤더 + 총 잔액 + 당월 수납률 */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 min-w-0">
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-extrabold text-[#073763] tracking-tight truncate">
-              {settings.clubName} 회계시스템
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
-              현재 총 잔액 <strong className="text-[#073763] font-black">{formatKRW(currentBalance)}</strong>
-              {settings.bankInfo ? ` · ${settings.bankInfo}` : ''}
-            </p>
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src="/crest.png"
+              alt="봉학축구회 엠블럼"
+              className="w-10 h-10 object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-extrabold text-[#073763] tracking-tight truncate">
+                {settings.clubName} 회계시스템
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
+                현재 총 잔액 <strong className="text-[#073763] font-black">{formatKRW(currentBalance)}</strong>
+                {settings.bankInfo ? ` · ${settings.bankInfo}` : ''}
+              </p>
+            </div>
           </div>
 
           <div className="hidden sm:block w-px h-9 bg-slate-200 shrink-0" />
@@ -337,7 +343,6 @@ export const AccountingSection: React.FC<AccountingSectionProps> = ({
           isAuthorized={isAuthorized}
           onRequireAuth={onRequireAuth}
           onRecordDues={onRecordDues}
-          onBatchRecordDues={onBatchRecordDues}
           onCancelDues={onCancelDues}
         />
       )}

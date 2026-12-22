@@ -251,15 +251,22 @@ export const VoucherView: React.FC<VoucherViewProps> = ({
               <div className="p-5 sm:p-8 space-y-6">
                 {/* 제목 + 결재란 */}
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-slate-900 pb-5">
-                  <div>
-                    <div className="text-xs font-bold text-slate-500">
-                      {settings.clubName} 회계문서
-                    </div>
-                    <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-[0.18em] mt-1">
-                      {activeVoucher.type === 'income' ? '수 입 결 의 서' : '지 출 결 의 서'}
-                    </h2>
-                    <div className="text-xs text-slate-600 mt-2 tabular-nums">
-                      결의번호: {activeVoucher.voucherNo}
+                  <div className="flex items-start gap-3">
+                    <img
+                      src="/crest.png"
+                      alt="봉학축구회 엠블럼"
+                      className="w-12 h-12 sm:w-14 sm:h-14 object-contain shrink-0"
+                    />
+                    <div>
+                      <div className="text-xs font-bold text-slate-500">
+                        {settings.clubName} 회계문서
+                      </div>
+                      <h2 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-[0.18em] mt-1">
+                        {activeVoucher.type === 'income' ? '수 입 결 의 서' : '지 출 결 의 서'}
+                      </h2>
+                      <div className="text-xs text-slate-600 mt-2 tabular-nums">
+                        결의번호: {activeVoucher.voucherNo}
+                      </div>
                     </div>
                   </div>
 

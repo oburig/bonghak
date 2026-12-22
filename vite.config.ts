@@ -8,7 +8,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: [
-        'icon.svg',
+        'crest.png',
+        'favicon-64x64.png',
         'apple-touch-icon.png',
         'pwa-192x192.png',
         'pwa-512x512.png',
@@ -16,11 +17,11 @@ export default defineConfig({
       ],
       manifest: {
         id: '/',
-        name: 'BongHak Manager',
-        short_name: '봉학매니저',
-        description: 'A comprehensive soccer team management system for up to 80 members, featuring match recording, stats tracking, tactical board, and communication tools.',
+        name: '봉학축구회',
+        short_name: '봉학축구회',
+        description: '봉학축구회 경기 기록, 개인 통계, 전술 보드, 회원 및 회계 관리 웹앱',
         theme_color: '#073763',
-        background_color: '#073763',
+        background_color: '#0a0c10',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',
