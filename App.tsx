@@ -1053,8 +1053,8 @@ const App: React.FC = () => {
   const navTabs = [
     { id: 'dashboard', icon: LayoutDashboard, label: '홈' },
     { id: 'matches_list', icon: PlayCircle, label: '경기' },
-    { id: 'members', icon: Users, label: '회원' },
     { id: 'stats', icon: Trophy, label: '기록' },
+    { id: 'members', icon: Users, label: '회원' },
     { id: 'accounting', icon: Wallet, label: '회계' },
   ];
 
