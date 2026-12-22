@@ -22,8 +22,110 @@ const FORMATION_OPTIONS: FormationType[] = [
   FormationType.F352,
 ];
 
+const parseFormationInput = (raw: string): { label: string; lines: number[] } | null => {
+  const cleaned = raw.trim().replace(/\s+/g, '');
+  if (!cleaned) return null;
+
+  let parts: string[];
+  if (cleaned.includes('-')) {
+    parts = cleaned.split('-').filter(Boolean);
+  } else if (/^\d+$/.test(cleaned)) {
+    parts = cleaned.split('');
+  } else {
+    return null;
+  }
+
+  const lines = parts.map((p) => Number(p));
+  if (lines.some((n) => !Number.isInteger(n) || n < 1 || n > 7)) return null;
+  if (lines.length < 2 || lines.length > 5) return null;
+
+  const totalOutfield = lines.reduce((sum, n) => sum + n, 0);
+  if (totalOutfield !== 10) return null;
+
+  return { label: lines.join('-'), lines };
+};
+
+const getFormationCoords = (formationLabel: string): { x: number; y: number }[] => {
+  if (formationLabel in FORMATIONS) {
+    return FORMATIONS[formationLabel as keyof typeof FORMATIONS];
+  }
+
+  const parsed = parseFormationInput(formationLabel);
+  if (!parsed) return FORMATIONS['3-5-2'];
+
+  const { lines } = parsed;
+  const coords: { x: number; y: number }[] = [{ x: 50, y: 90 }]; // GK
+
+  const yMap: Record<number, number[]> = {
+    2: [68, 22],
+    3: [72, 44, 17],
+    4: [74, 54, 34, 16],
+    5: [76, 60, 44, 28, 14],
+  };
+  const yPositions = yMap[lines.length] || [72, 44, 17];
+
+  lines.forEach((count, lineIdx) => {
+    const baseY = yPositions[lineIdx];
+    const isBackLine = lineIdx === 0;
+    const isFrontLine = lineIdx === lines.length - 1;
+
+    let xPositions: number[];
+    if (count === 1) {
+      xPositions = [50];
+    } else if (count === 2) {
+      xPositions = isFrontLine ? [38, 62] : [35, 65];
+    } else if (count === 3) {
+      xPositions = [22, 50, 78];
+    } else if (count === 4) {
+      xPositions = [18, 39, 61, 82];
+    } else if (count === 5) {
+      xPositions = [14, 32, 50, 68, 86];
+    } else {
+      xPositions = Array.from({ length: count }, (_, i) =>
+        12 + (76 * i) / (count - 1)
+      );
+    }
+
+    xPositions.forEach((x, idx) => {
+      const isEdge = count >= 3 && (idx === 0 || idx === count - 1);
+      let y = baseY;
+      // 측면 풀백/윙백/윙어에 자연스러운 전진·처짐 곡선 적용
+      if (isEdge && isBackLine && count >= 4) {
+        y = baseY - (count >= 5 ? 4 : 2);
+      } else if (isEdge && isFrontLine && count === 3) {
+        y = baseY + 3;
+      }
+      coords.push({ x, y });
+    });
+  });
+
+  return coords;
+};
+
 export const TacticsBoard: React.FC<Props> = ({ members }) => {
-  const [formation, setFormation] = useState<FormationType>(FormationType.F352);
+  const [formation, setFormation] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('bh_tactics_formation');
+      if (saved && (saved in FORMATIONS || parseFormationInput(saved))) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return FormationType.F352;
+  });
+  const [customInput, setCustomInput] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('bh_tactics_formation');
+      if (saved && !(saved in FORMATIONS) && parseFormationInput(saved)) {
+        return saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return '';
+  });
+  const [customError, setCustomError] = useState<string | null>(null);
   const [playerPositions, setPlayerPositions] = useState<PlayerPosition[]>([]);
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [showMemberPicker, setShowMemberPicker] = useState<number | null>(null);
@@ -32,7 +134,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
   const dragStartPos = useRef({ x: 0, y: 0, time: 0 });
 
   useEffect(() => {
-    const base = FORMATIONS[formation as keyof typeof FORMATIONS] || FORMATIONS['3-5-2'];
+    const base = getFormationCoords(formation);
     setPlayerPositions((prev) =>
       base.map((pos, idx) => ({
         id: idx,
@@ -41,7 +143,24 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         assignedMemberId: prev[idx]?.assignedMemberId,
       }))
     );
+    try {
+      localStorage.setItem('bh_tactics_formation', formation);
+    } catch {
+      // ignore storage errors
+    }
   }, [formation]);
+
+  const handleApplyCustomFormation = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const parsed = parseFormationInput(customInput);
+    if (!parsed) {
+      setCustomError('필드 10명 기준으로 입력해 주세요 (예: 4231, 3-4-2-1)');
+      return;
+    }
+    setCustomError(null);
+    setFormation(parsed.label);
+    setCustomInput(parsed.label);
+  };
 
   const handlePointerDown = (e: React.PointerEvent, id: number) => {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -82,7 +201,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
   };
 
   const handleReset = () => {
-    const base = FORMATIONS[formation as keyof typeof FORMATIONS] || FORMATIONS['3-5-2'];
+    const base = getFormationCoords(formation);
     setPlayerPositions(
       base.map((pos, idx) => ({
         id: idx,
@@ -104,16 +223,17 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
   };
 
   const assignedCount = playerPositions.filter((p) => p.assignedMemberId).length;
+  const isCustomActive = !FORMATION_OPTIONS.includes(formation as FormationType);
 
   return (
-    <div className="flex flex-col gap-4 p-4 sm:p-5 bg-white rounded-2xl border border-slate-200 h-full">
+    <div className="flex flex-col gap-3.5 p-4 sm:p-5 bg-white rounded-2xl border border-slate-200 h-full">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-bold text-[#073763] tracking-tight">
             전술 보드
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            친선경기용 · {assignedCount}/11명 배정 · 탭 배정 / 드래그 이동
+            <span className="font-bold text-[#073763]">{formation}</span> · {assignedCount}/11명 배정 · 탭 배정 / 드래그 이동
           </p>
         </div>
         <button
@@ -127,20 +247,62 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
       </div>
 
       {/* 포메이션 빠른 선택 탭 */}
-      <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-xl tabular-nums">
-        {FORMATION_OPTIONS.map((opt) => (
+      <div className="space-y-2">
+        <div className={`grid gap-1 p-1 bg-slate-100 rounded-xl tabular-nums ${isCustomActive ? 'grid-cols-4' : 'grid-cols-3'}`}>
+          {FORMATION_OPTIONS.map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => {
+                setFormation(opt);
+                setCustomError(null);
+              }}
+              className={`min-h-[38px] rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                formation === opt
+                  ? 'bg-[#073763] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {opt}
+            </button>
+          ))}
+          {isCustomActive && (
+            <button
+              type="button"
+              onClick={() => setCustomError(null)}
+              className="min-h-[38px] rounded-lg text-xs font-bold bg-[#073763] text-white shadow-sm whitespace-nowrap"
+            >
+              {formation}
+            </button>
+          )}
+        </div>
+
+        {/* 직접 전술대형 입력 */}
+        <form onSubmit={handleApplyCustomFormation} className="flex items-center gap-2">
+          <input
+            type="text"
+            inputMode="tel"
+            maxLength={9}
+            value={customInput}
+            onChange={(e) => {
+              const filtered = e.target.value.replace(/[^0-9-]/g, '');
+              setCustomInput(filtered);
+              if (customError) setCustomError(null);
+            }}
+            placeholder="직접 입력 (예: 4231, 3-4-2-1)"
+            aria-label="전술 대형 직접 입력"
+            className="flex-1 min-w-0 min-h-[38px] px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder:text-slate-400 placeholder:font-medium outline-none focus:ring-2 focus:ring-[#073763]/20 focus:border-[#073763] tabular-nums"
+          />
           <button
-            key={opt}
-            onClick={() => setFormation(opt)}
-            className={`min-h-[38px] rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              formation === opt
-                ? 'bg-[#073763] text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            type="submit"
+            className="min-h-[38px] px-4 rounded-xl bg-[#073763] hover:bg-[#0a4a84] active:scale-[0.98] text-white text-xs font-bold whitespace-nowrap shrink-0 transition-all"
           >
-            {opt}
+            적용
           </button>
-        ))}
+        </form>
+        {customError && (
+          <p className="text-[11px] font-semibold text-red-600 px-1">{customError}</p>
+        )}
       </div>
 
       {/* 실제 잔디 스트라이프 피치 */}
