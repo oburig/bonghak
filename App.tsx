@@ -1,7 +1,7 @@
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { LayoutDashboard, Users, Trophy, PlayCircle, Shield, MessageCircle, Phone, Plus, Camera, Send, Edit2, Trash2, X, User, Hash, Calendar, RefreshCw, Loader2, Briefcase, WifiOff, Cloud, MapPin, Tag, AlertCircle, Info, Swords, Medal, Search, Filter, ChevronRight, Target, Award, Footprints, Image as ImageIcon, Lock, LogOut, CheckCircle2, FileText, CircleDot, Wallet } from 'lucide-react';
-import { Member, Match, MatchRecord, Position, ClubRole, PersonalStats, AccountingTransaction, DuesPayment, AccountingSettings, PaymentMethod } from './types';
+import { Member, MemberStatus, MEMBER_STATUS_LABELS, Match, MatchRecord, Position, ClubRole, PersonalStats, AccountingTransaction, DuesPayment, AccountingSettings, PaymentMethod } from './types';
 import { INITIAL_MEMBERS } from './constants';
 import { TacticsBoard } from './components/TacticsBoard';
 import { MemberSelector } from './components/MemberSelector';
@@ -10,7 +10,7 @@ import { PWAInstallButton, KakaoInAppBanner, PWAInstallModal, OfflineIndicator }
 import { PullToRefresh } from './components/PullToRefresh';
 import { AccountingSection } from './components/AccountingSection';
 import { AccountingAuthModal, ActiveAccountingUser } from './components/accounting/AccountingAuthModal';
-import { DEFAULT_ACCOUNTING_SETTINGS, formatKRW, formatKoreanYearMonth, generateVoucherNo } from './utils/accounting';
+import { DEFAULT_ACCOUNTING_SETTINGS, formatKRW, formatKoreanYearMonth, generateVoucherNo, normalizeMemberStatus } from './utils/accounting';
 
 const getKSTDateString = () => {
   const now = new Date();
@@ -96,6 +96,7 @@ const App: React.FC = () => {
   const [selectedMatchDetail, setSelectedMatchDetail] = useState<Match | null>(null);
   const [statsSearch, setSearchTerm] = useState('');
   const [memberSearch, setMemberSearch] = useState('');
+  const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | MemberStatus>('active');
   const [memberPositionFilter, setMemberPositionFilter] = useState<'all' | Position>('all');
   const [statsSort, setStatsSort] = useState<SortType>('points');
   const [statsYear, setStatsYear] = useState<string>('all');
@@ -185,10 +186,38 @@ const App: React.FC = () => {
       try { data = JSON.parse(text); } catch (e) { throw new Error("Invalid JSON"); }
       
       if (data && data.members && Array.isArray(data.members)) {
-        const validated = data.members.filter((m: any) => m && (m.id || m.name)).map((m: any) => ({
-          ...m, id: String(m.id || Date.now() + Math.random())
-        }));
-        if (validated.length > 0) setMembers(validated);
+        const validatedRaw = data.members.filter((m: any) => m && (m.id || m.name));
+        if (validatedRaw.length > 0) {
+          setMembers((prev) => {
+            const prevById = new Map(prev.map((p) => [String(p.id), p]));
+            return validatedRaw.map((m: any) => {
+              const id = String(m.id || Date.now() + Math.random());
+              const hasRemoteStatus = Object.prototype.hasOwnProperty.call(m, 'status');
+              const existing = prevById.get(id);
+              const resolvedStatus: MemberStatus =
+                hasRemoteStatus && String(m.status ?? '').trim() !== ''
+                  ? normalizeMemberStatus(m.status)
+                  : hasRemoteStatus
+                  ? 'active'
+                  : existing?.status || 'active';
+              const resolvedStatusDate = Object.prototype.hasOwnProperty.call(m, 'statusDate')
+                ? m.statusDate
+                  ? parseToKSTDate(m.statusDate)
+                  : ''
+                : existing?.statusDate || '';
+              const resolvedStatusMemo = Object.prototype.hasOwnProperty.call(m, 'statusMemo')
+                ? String(m.statusMemo || '')
+                : existing?.statusMemo || '';
+              return {
+                ...m,
+                id,
+                status: resolvedStatus,
+                statusDate: resolvedStatus === 'active' ? '' : resolvedStatusDate,
+                statusMemo: resolvedStatus === 'active' ? '' : resolvedStatusMemo,
+              };
+            });
+          });
+        }
       }
       
       if (data && data.matches && Array.isArray(data.matches)) {
@@ -485,7 +514,10 @@ const App: React.FC = () => {
         s.winRate = ((s.wins + s.draws * 0.5) / s.appearances) * 100;
       }
     });
-    let result = Object.values(sMap);
+    let result = Object.values(sMap).filter((s) => {
+      const m = members.find((mem) => mem.id === s.memberId);
+      return normalizeMemberStatus(m?.status) !== 'withdrawn';
+    });
     if (statsSearch.trim()) result = result.filter(s => s.name.includes(statsSearch.trim()));
     return result.sort((a, b) => {
       if (statsSort === 'points') return b.points - a.points || b.goals - a.goals;
@@ -832,25 +864,44 @@ const App: React.FC = () => {
     showToast('회계 설정이 저장되었습니다.');
   };
 
+  const memberStatusCounts = useMemo(() => {
+    const counts = { active: 0, paused: 0, withdrawn: 0, all: members.length };
+    members.forEach((m) => {
+      const st = normalizeMemberStatus(m.status);
+      counts[st] += 1;
+    });
+    return counts;
+  }, [members]);
+
+  const statusFilteredMembers = useMemo(() => {
+    if (memberStatusFilter === 'all') return members;
+    return members.filter((m) => normalizeMemberStatus(m.status) === memberStatusFilter);
+  }, [members, memberStatusFilter]);
+
   const positionCounts = useMemo(() => {
-    const counts = { all: members.length, [Position.FW]: 0, [Position.MF]: 0, [Position.DF]: 0, [Position.GK]: 0 };
-    members.forEach(m => {
+    const counts = { all: statusFilteredMembers.length, [Position.FW]: 0, [Position.MF]: 0, [Position.DF]: 0, [Position.GK]: 0 };
+    statusFilteredMembers.forEach(m => {
       if (m.position && m.position in counts) {
         counts[m.position as Position] += 1;
       }
     });
     return counts;
-  }, [members]);
+  }, [statusFilteredMembers]);
 
   const filteredMembers = useMemo(() => {
-    let result = members;
+    let result = statusFilteredMembers;
     if (memberPositionFilter !== 'all') {
       result = result.filter(m => m.position === memberPositionFilter);
     }
     if (!memberSearch.trim()) return result;
     const q = memberSearch.trim().toLowerCase();
     return result.filter(m => m.name.toLowerCase().includes(q) || m.phone.includes(q));
-  }, [members, memberSearch, memberPositionFilter]);
+  }, [statusFilteredMembers, memberSearch, memberPositionFilter]);
+
+  const activeTacticsMembers = useMemo(
+    () => members.filter((m) => normalizeMemberStatus(m.status) !== 'withdrawn'),
+    [members]
+  );
 
   const handleSaveMatch = () => {
     if (!newMatch.teamA?.length || !newMatch.teamB?.length) {
@@ -914,9 +965,71 @@ const App: React.FC = () => {
     setMemberFormError(null);
     const isNew = !editingMember.id;
     const memberId = editingMember.id || `mem-${Date.now()}`;
-    const row = [memberId, editingMember.name.trim(), editingMember.phone.trim(), editingMember.position || Position.MF, editingMember.photo || '', editingMember.clubRole || ClubRole.MEMBER];
+    const status = normalizeMemberStatus(editingMember.status);
+    const statusDate =
+      status === 'active'
+        ? ''
+        : (editingMember.statusDate || getKSTDateString());
+    const statusMemo =
+      status === 'active' ? '' : (editingMember.statusMemo || '').trim();
+
+    const updatedMember: Member = {
+      id: memberId,
+      name: editingMember.name.trim(),
+      phone: editingMember.phone.trim(),
+      position: editingMember.position || Position.MF,
+      photo: editingMember.photo || '',
+      clubRole: editingMember.clubRole || ClubRole.MEMBER,
+      status,
+      statusDate,
+      statusMemo,
+    };
+
+    // 즉시 화면 상태 반영
+    setMembers((prev) =>
+      isNew
+        ? [...prev, updatedMember]
+        : prev.map((m) => (m.id === memberId ? updatedMember : m))
+    );
+
+    const row = [
+      updatedMember.id,
+      updatedMember.name,
+      updatedMember.phone,
+      updatedMember.position,
+      updatedMember.photo || '',
+      updatedMember.clubRole,
+      updatedMember.status || 'active',
+      updatedMember.statusDate || '',
+      updatedMember.statusMemo || '',
+    ];
     syncToSheet({ type: 'Members', action: isNew ? 'add' : 'update', id: memberId, row });
-    setShowMemberForm(false); setEditingMember(null);
+
+    // 탈퇴 처리 시 회계 접근 권한이 있던 회원이면 자동 해제
+    if (status === 'withdrawn') {
+      const currentAuthUsers = accountingSettings.authorizedUsers || [];
+      if (currentAuthUsers.some((au) => au.memberId === memberId)) {
+        const nextSettings: AccountingSettings = {
+          ...accountingSettings,
+          authorizedUsers: currentAuthUsers.filter((au) => au.memberId !== memberId),
+          updatedAt: new Date().toISOString(),
+        };
+        handleSaveAccountingSettings(nextSettings);
+        if (accountingUser && accountingUser.memberId === memberId) {
+          setAccountingUser(null);
+        }
+        showToast(`${updatedMember.name}님이 탈퇴 처리되어 회계 접근 권한이 자동 해제되었습니다.`);
+      } else {
+        showToast(`${updatedMember.name}님이 탈퇴 처리되었습니다. 과거 기록은 유지됩니다.`);
+      }
+    } else if (status === 'paused') {
+      showToast(`${updatedMember.name}님이 휴식중으로 변경되었습니다. (회비 대상 제외)`);
+    } else {
+      showToast(isNew ? `${updatedMember.name}님이 등록되었습니다.` : `${updatedMember.name}님 정보가 저장되었습니다.`);
+    }
+
+    setShowMemberForm(false);
+    setEditingMember(null);
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1392,8 +1505,8 @@ const App: React.FC = () => {
                   <div className="text-xl font-black text-[#073763] mt-1 leading-tight">{teamTotalStats.total}<span className="text-xs font-bold text-slate-400 ml-0.5">경기</span></div>
                 </div>
                 <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3.5">
-                  <div className="text-[11px] font-semibold text-slate-500">등록 회원</div>
-                  <div className="text-xl font-black text-[#073763] mt-1 leading-tight">{members.length}<span className="text-xs font-bold text-slate-400 ml-0.5">명</span></div>
+                  <div className="text-[11px] font-semibold text-slate-500">활동 회원</div>
+                  <div className="text-xl font-black text-[#073763] mt-1 leading-tight">{memberStatusCounts.active}<span className="text-xs font-bold text-slate-400 ml-0.5">명</span></div>
                 </div>
                 <button
                   type="button"
@@ -1508,7 +1621,7 @@ const App: React.FC = () => {
             </div>
 
             <div className="lg:col-span-5">
-              <TacticsBoard members={members} />
+              <TacticsBoard members={activeTacticsMembers} />
             </div>
           </div>
         )}
@@ -1595,9 +1708,11 @@ const App: React.FC = () => {
           <div className="space-y-4 sm:space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-[#073763] tracking-tight tabular-nums">회원 명단 ({members.length})</h2>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#073763] tracking-tight tabular-nums">
+                  회원 명단 ({statusFilteredMembers.length})
+                </h2>
                 <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                  FW {positionCounts[Position.FW]} · MF {positionCounts[Position.MF]} · DF {positionCounts[Position.DF]} · GK {positionCounts[Position.GK]}
+                  활동 {memberStatusCounts.active} · 휴식 {memberStatusCounts.paused} · 탈퇴 {memberStatusCounts.withdrawn}
                 </p>
               </div>
               <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -1614,7 +1729,7 @@ const App: React.FC = () => {
                 <button
                   onClick={() => {
                     setMemberFormError(null);
-                    setEditingMember({ position: Position.MF, clubRole: ClubRole.MEMBER });
+                    setEditingMember({ position: Position.MF, clubRole: ClubRole.MEMBER, status: 'active' });
                     setShowMemberForm(true);
                   }}
                   className="min-h-[42px] px-4 py-2 bg-[#073763] hover:bg-[#0a4a84] text-white rounded-xl font-bold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
@@ -1625,39 +1740,91 @@ const App: React.FC = () => {
               </div>
             </div>
 
-            {/* 포지션 빠른 필터 바 */}
-            <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-fit max-w-full overflow-x-auto no-scrollbar tabular-nums">
-              {[
-                { id: 'all', label: `전체 ${positionCounts.all}` },
-                { id: Position.FW, label: `FW ${positionCounts[Position.FW]}` },
-                { id: Position.MF, label: `MF ${positionCounts[Position.MF]}` },
-                { id: Position.DF, label: `DF ${positionCounts[Position.DF]}` },
-                { id: Position.GK, label: `GK ${positionCounts[Position.GK]}` },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setMemberPositionFilter(item.id as 'all' | Position)}
-                  className={`min-h-[36px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
-                    memberPositionFilter === item.id
-                      ? 'bg-white text-[#073763] shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+            {/* 활동 상태 필터 + 포지션 필터 */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-1 p-1 bg-[#073763]/10 rounded-xl w-fit max-w-full overflow-x-auto no-scrollbar tabular-nums">
+                {([
+                  { id: 'active', label: `활동중 ${memberStatusCounts.active}` },
+                  { id: 'paused', label: `휴식중 ${memberStatusCounts.paused}` },
+                  { id: 'withdrawn', label: `탈퇴 ${memberStatusCounts.withdrawn}` },
+                  { id: 'all', label: `전체 ${memberStatusCounts.all}` },
+                ] as const).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setMemberStatusFilter(item.id)}
+                    className={`min-h-[36px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                      memberStatusFilter === item.id
+                        ? 'bg-[#073763] text-white shadow-sm'
+                        : 'text-[#073763]/75 hover:text-[#073763]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl w-fit max-w-full overflow-x-auto no-scrollbar tabular-nums">
+                {[
+                  { id: 'all', label: `전체 ${positionCounts.all}` },
+                  { id: Position.FW, label: `FW ${positionCounts[Position.FW]}` },
+                  { id: Position.MF, label: `MF ${positionCounts[Position.MF]}` },
+                  { id: Position.DF, label: `DF ${positionCounts[Position.DF]}` },
+                  { id: Position.GK, label: `GK ${positionCounts[Position.GK]}` },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setMemberPositionFilter(item.id as 'all' | Position)}
+                    className={`min-h-[36px] px-3 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                      memberPositionFilter === item.id
+                        ? 'bg-white text-[#073763] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-              {filteredMembers.map(m => (
-                <div key={m.id} className="bg-white p-4 rounded-2xl border border-slate-200 hover:border-slate-300 flex items-center gap-3.5 transition-colors">
+              {filteredMembers.map(m => {
+                const st = normalizeMemberStatus(m.status);
+                return (
+                <div
+                  key={m.id}
+                  className={`bg-white p-4 rounded-2xl border flex items-center gap-3.5 transition-colors ${
+                    st === 'withdrawn'
+                      ? 'border-slate-200 opacity-75'
+                      : st === 'paused'
+                      ? 'border-amber-200 bg-amber-50/20'
+                      : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                >
                   <MemberAvatar src={m.photo} name={m.name} className="w-12 h-12 sm:w-13 sm:h-13 rounded-full shrink-0" iconClassName="w-5 h-5" />
                   <div className="flex-1 min-w-0">
-                    <div className="font-bold text-slate-900 truncate">{m.name}</div>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-bold text-slate-900 truncate">{m.name}</span>
+                      {st === 'paused' && (
+                        <span className="text-[11px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0">
+                          휴식중
+                        </span>
+                      )}
+                      {st === 'withdrawn' && (
+                        <span className="text-[11px] font-bold text-slate-600 bg-slate-200 px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0">
+                          탈퇴
+                        </span>
+                      )}
+                    </div>
                     <div className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
                       {m.clubRole && m.clubRole !== ClubRole.MEMBER ? `${m.clubRole} · ` : ''}{m.position} · {m.phone}
                     </div>
+                    {st !== 'active' && (m.statusDate || m.statusMemo) && (
+                      <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums truncate">
+                        {m.statusDate ? `${m.statusDate} ` : ''}{m.statusMemo || ''}
+                      </div>
+                    )}
                   </div>
                   <div className="flex gap-1.5 shrink-0">
                     {(isAuthorized || accountingUser) && (
@@ -1689,7 +1856,8 @@ const App: React.FC = () => {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
               {filteredMembers.length === 0 && (
                 <div className="md:col-span-2 xl:col-span-3 text-center py-16 text-slate-400 text-sm font-medium bg-white rounded-2xl border border-slate-200">
                   검색된 회원이 없습니다.
@@ -1833,7 +2001,12 @@ const App: React.FC = () => {
                           {idx + 1}
                         </span>
                       </td>
-                      <td className="p-3 sm:p-3.5 font-bold text-slate-900 whitespace-nowrap sticky left-0 bg-white group-hover:bg-slate-50/80 transition-colors">{s.name}</td>
+                      <td className="p-3 sm:p-3.5 font-bold text-slate-900 whitespace-nowrap sticky left-0 bg-white group-hover:bg-slate-50/80 transition-colors">
+                        <span>{s.name}</span>
+                        {normalizeMemberStatus(members.find((m) => m.id === s.memberId)?.status) === 'paused' && (
+                          <span className="ml-1.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">휴식</span>
+                        )}
+                      </td>
                       <td className={`p-3 sm:p-3.5 text-center ${statsSort === 'appearances' ? 'font-black text-[#073763] bg-[#073763]/[0.03]' : 'text-slate-700'}`}>{s.appearances}</td>
                       <td className={`p-3 sm:p-3.5 text-center ${statsSort === 'winRate' ? 'font-black text-[#073763] bg-[#073763]/[0.03]' : 'text-slate-700'}`}>{s.winRate.toFixed(1)}%</td>
                       <td className="p-3 sm:p-3.5 text-center text-[#2563eb] text-xs font-bold whitespace-nowrap">{s.winsA}승 {s.drawsA}무 {s.lossesA}패</td>
@@ -2015,6 +2188,78 @@ const App: React.FC = () => {
                     <option value={Position.GK}>골키퍼 (GK)</option>
                   </select>
                 </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 mb-1.5 block ml-1">활동 상태</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['active', 'paused', 'withdrawn'] as MemberStatus[]).map((st) => {
+                      const current = normalizeMemberStatus(editingMember?.status);
+                      const isActive = current === st;
+                      const activeStyle =
+                        st === 'active'
+                          ? 'bg-[#073763] text-white border-[#073763]'
+                          : st === 'paused'
+                          ? 'bg-amber-500 text-white border-amber-500'
+                          : 'bg-slate-600 text-white border-slate-600';
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() =>
+                            setEditingMember({
+                              ...editingMember,
+                              status: st,
+                              statusDate:
+                                st === 'active'
+                                  ? ''
+                                  : editingMember?.statusDate || getKSTDateString(),
+                            })
+                          }
+                          className={`min-h-[42px] rounded-xl text-xs font-bold border transition-colors ${
+                            isActive
+                              ? activeStyle
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {MEMBER_STATUS_LABELS[st]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {normalizeMemberStatus(editingMember?.status) !== 'active' && (
+                    <div className="mt-3 space-y-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                      <p className="text-[11px] font-medium text-slate-600 leading-relaxed">
+                        {normalizeMemberStatus(editingMember?.status) === 'withdrawn'
+                          ? '탈퇴 시 회비 납부·통계·신규 경기/전술 선택에서 제외되며, 과거 경기 기록과 회계 내역은 그대로 유지됩니다.'
+                          : '휴식중에는 회비 납부 대상에서 제외되며, 기존 기록은 그대로 유지됩니다.'}
+                      </p>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1 block">
+                          {normalizeMemberStatus(editingMember?.status) === 'withdrawn' ? '탈퇴일' : '휴식 시작일'}
+                        </label>
+                        <input
+                          type="date"
+                          value={editingMember?.statusDate || getKSTDateString()}
+                          onChange={(e) => setEditingMember({ ...editingMember, statusDate: e.target.value })}
+                          className="w-full min-h-[40px] px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold outline-none tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500 mb-1 block">사유/메모 (선택)</label>
+                        <input
+                          type="text"
+                          placeholder={
+                            normalizeMemberStatus(editingMember?.status) === 'withdrawn'
+                              ? '예: 타지역 이사 탈퇴'
+                              : '예: 무릎 부상으로 휴식'
+                          }
+                          value={editingMember?.statusMemo || ''}
+                          onChange={(e) => setEditingMember({ ...editingMember, statusMemo: e.target.value })}
+                          className="w-full min-h-[40px] px-3 bg-white border border-slate-200 rounded-xl text-xs outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {memberFormError && (
@@ -2083,7 +2328,13 @@ const App: React.FC = () => {
                     <span className="text-xs font-bold text-blue-600 tabular-nums">{(newMatch.teamA?.length || 0)}명 선택</span>
                   </div>
                   <div className="h-64 border-2 border-blue-100 rounded-2xl overflow-hidden shadow-inner bg-white">
-                    <MemberSelector members={members} selectedIds={newMatch.teamA || []} onToggle={(id) => { setMatchFormError(null); setNewMatch({ ...newMatch, teamA: newMatch.teamA?.includes(id) ? newMatch.teamA.filter(i => i !== id) : [...(newMatch.teamA || []), id] }); }} />
+                    <MemberSelector
+                      members={members.filter(
+                        (m) => normalizeMemberStatus(m.status) !== 'withdrawn' || (newMatch.teamA || []).includes(m.id)
+                      )}
+                      selectedIds={newMatch.teamA || []}
+                      onToggle={(id) => { setMatchFormError(null); setNewMatch({ ...newMatch, teamA: newMatch.teamA?.includes(id) ? newMatch.teamA.filter(i => i !== id) : [...(newMatch.teamA || []), id] }); }}
+                    />
                   </div>
                 </div>
                 <div className="space-y-2">
@@ -2092,7 +2343,13 @@ const App: React.FC = () => {
                     <span className="text-xs font-bold text-red-600 tabular-nums">{(newMatch.teamB?.length || 0)}명 선택</span>
                   </div>
                   <div className="h-64 border-2 border-red-100 rounded-2xl overflow-hidden shadow-inner bg-white">
-                    <MemberSelector members={members} selectedIds={newMatch.teamB || []} onToggle={(id) => { setMatchFormError(null); setNewMatch({ ...newMatch, teamB: newMatch.teamB?.includes(id) ? newMatch.teamB.filter(i => i !== id) : [...(newMatch.teamB || []), id] }); }} />
+                    <MemberSelector
+                      members={members.filter(
+                        (m) => normalizeMemberStatus(m.status) !== 'withdrawn' || (newMatch.teamB || []).includes(m.id)
+                      )}
+                      selectedIds={newMatch.teamB || []}
+                      onToggle={(id) => { setMatchFormError(null); setNewMatch({ ...newMatch, teamB: newMatch.teamB?.includes(id) ? newMatch.teamB.filter(i => i !== id) : [...(newMatch.teamB || []), id] }); }}
+                    />
                   </div>
                 </div>
               </div>

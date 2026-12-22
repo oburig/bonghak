@@ -24,6 +24,8 @@ import {
   formatKoreanYearMonth,
   getKSTDate,
   getKSTYearMonth,
+  isMemberDuesTarget,
+  normalizeMemberStatus,
   shiftYearMonth,
 } from '../../utils/accounting';
 
@@ -95,12 +97,24 @@ export const DuesView: React.FC<DuesViewProps> = ({
     return map;
   }, [duesPayments, targetMonth]);
 
+  // 해당 월 납부 대상 회원 (휴식중/탈퇴 회원은 변경월 이후 제외, 단 이미 납부 내역이 있으면 유지)
+  const targetMembers = useMemo(() => {
+    return members.filter(
+      (m) => isMemberDuesTarget(m, targetMonth) || (paymentByMember[m.id] || []).length > 0
+    );
+  }, [members, targetMonth, paymentByMember]);
+
+  const excludedCount = useMemo(
+    () => Math.max(0, members.length - targetMembers.length),
+    [members.length, targetMembers.length]
+  );
+
   const summary = useMemo(() => {
-    const totalMembers = members.length;
+    const totalMembers = targetMembers.length;
     let paidCount = 0;
     let totalCollected = 0;
 
-    members.forEach((m) => {
+    targetMembers.forEach((m) => {
       const list = paymentByMember[m.id] || [];
       if (list.length > 0) {
         paidCount += 1;
@@ -111,11 +125,11 @@ export const DuesView: React.FC<DuesViewProps> = ({
     const unpaidCount = Math.max(0, totalMembers - paidCount);
     const rate = totalMembers > 0 ? (paidCount / totalMembers) * 100 : 0;
     return { totalMembers, paidCount, unpaidCount, totalCollected, rate };
-  }, [members, paymentByMember]);
+  }, [targetMembers, paymentByMember]);
 
   const filteredMembers = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return members.filter((m) => {
+    return targetMembers.filter((m) => {
       const isPaid = (paymentByMember[m.id] || []).length > 0;
       if (filter === 'paid' && !isPaid) return false;
       if (filter === 'unpaid' && isPaid) return false;
@@ -126,7 +140,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
         (m.clubRole || '').toLowerCase().includes(q)
       );
     });
-  }, [members, paymentByMember, filter, searchTerm]);
+  }, [targetMembers, paymentByMember, filter, searchTerm]);
 
   const handleOpenDetailPay = (member: Member) => {
     setDetailTargetMember(member);
@@ -164,7 +178,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
 
   const handleExportCSV = () => {
     const headers = ['대상월', '이름', '직책', '연락처', '납부상태', '납부일자', '납부금액', '결제수단', '비고'];
-    const rows = members.map((m) => {
+    const rows = targetMembers.map((m) => {
       const list = paymentByMember[m.id] || [];
       if (list.length === 0) {
         return [targetMonth, m.name, m.clubRole || '회원', m.phone, '미납', '', 0, '', ''];
@@ -275,7 +289,10 @@ export const DuesView: React.FC<DuesViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
           <div className="text-xs font-semibold text-slate-500">대상 회원</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">{summary.totalMembers}명</div>
-          <div className="text-xs text-slate-400 mt-1">{formatKoreanYearMonth(targetMonth)}</div>
+          <div className="text-xs text-slate-400 mt-1">
+            {formatKoreanYearMonth(targetMonth)}
+            {excludedCount > 0 ? ` · 휴식·탈퇴 ${excludedCount}명 제외` : ''}
+          </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
           <div className="flex items-center justify-between gap-2">
@@ -372,8 +389,18 @@ export const DuesView: React.FC<DuesViewProps> = ({
                 />
 
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span className="font-bold text-slate-900 truncate">{member.name}</span>
+                    {normalizeMemberStatus(member.status) === 'paused' && (
+                      <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
+                        휴식중
+                      </span>
+                    )}
+                    {normalizeMemberStatus(member.status) === 'withdrawn' && (
+                      <span className="text-[10px] font-bold text-slate-600 bg-slate-200 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
+                        탈퇴
+                      </span>
+                    )}
                     <span className="text-xs text-slate-400 whitespace-nowrap">
                       {member.clubRole || '회원'} · {member.position}
                     </span>

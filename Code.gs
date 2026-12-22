@@ -4,7 +4,7 @@
 
 function doGet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const memberSheet = ensureSheet(ss, 'Members', ['id', 'name', 'phone', 'position', 'photo', 'clubRole']);
+  const memberSheet = ensureSheet(ss, 'Members', ['id', 'name', 'phone', 'position', 'photo', 'clubRole', 'status', 'statusDate', 'statusMemo']);
   const matchSheet = ensureSheet(ss, 'Matches', ['id', 'date', 'teamA', 'teamB', 'scoreA', 'scoreB', 'records', 'photo', 'category', 'venue', 'memo']);
   const txSheet = ensureSheet(ss, 'Transactions', ['id', 'voucherNo', 'date', 'type', 'category', 'description', 'amount', 'paymentMethod', 'counterparty', 'drafter', 'approver', 'status', 'memo', 'linkedMemberId', 'linkedMonth', 'receiptPhoto', 'createdAt']);
   const duesSheet = ensureSheet(ss, 'Dues', ['id', 'memberId', 'memberName', 'month', 'date', 'amount', 'paymentMethod', 'transactionId', 'memo', 'createdAt']);

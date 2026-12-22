@@ -15,6 +15,7 @@ import {
   getAccountingYears,
   getMonthDateRange,
   getQuarterDateRange,
+  isMemberDuesTarget,
 } from '../../utils/accounting';
 
 interface ReportViewProps {
@@ -123,9 +124,13 @@ export const ReportView: React.FC<ReportViewProps> = ({
       (d) => d.month >= startYM && d.month <= endYM
     );
     const totalAmount = inPeriod.reduce((s, d) => s + (Number(d.amount) || 0), 0);
-    const uniqueMembers = new Set(inPeriod.map((d) => d.memberId)).size;
-    return { count: inPeriod.length, totalAmount, uniqueMembers };
-  }, [duesPayments, period]);
+    const paidMemberIds = new Set(inPeriod.map((d) => d.memberId));
+    const uniqueMembers = paidMemberIds.size;
+    const targetMemberCount = members.filter(
+      (m) => isMemberDuesTarget(m, endYM) || paidMemberIds.has(m.id)
+    ).length;
+    return { count: inPeriod.length, totalAmount, uniqueMembers, targetMemberCount };
+  }, [duesPayments, members, period]);
 
   const handleExportCSV = () => {
     const headers = ['구분', '계정과목', '건수', '금액(원)', '구성비(%)'];
@@ -246,7 +251,7 @@ export const ReportView: React.FC<ReportViewProps> = ({
                 {period.label}
               </h2>
               <p className="text-xs text-slate-600 mt-1.5 tabular-nums">
-                보고기간: {period.start} ~ {period.end} · 회비 납부 {duesSummary.count}건 ({duesSummary.uniqueMembers}/{members.length}명 참여)
+                보고기간: {period.start} ~ {period.end} · 회비 납부 {duesSummary.count}건 ({duesSummary.uniqueMembers}/{duesSummary.targetMemberCount}명 참여)
               </p>
             </div>
           </div>

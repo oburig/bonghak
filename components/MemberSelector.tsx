@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { Member } from '../types';
+import { normalizeMemberStatus } from '../utils/accounting';
 
 interface Props {
   members: Member[];
@@ -66,8 +67,14 @@ export const MemberSelector: React.FC<Props> = ({ members, selectedIds, onToggle
                   <div className={`font-bold text-xs truncate ${isSelected ? 'text-[#073763]' : 'text-gray-700'}`}>
                     {member.name}
                   </div>
-                  <div className="text-[10px] text-gray-400 font-medium truncate">
-                    {member.position}
+                  <div className="text-[10px] text-gray-400 font-medium truncate flex items-center gap-1">
+                    <span>{member.position}</span>
+                    {normalizeMemberStatus(member.status) === 'paused' && (
+                      <span className="text-amber-600 font-bold">· 휴식</span>
+                    )}
+                    {normalizeMemberStatus(member.status) === 'withdrawn' && (
+                      <span className="text-slate-500 font-bold">· 탈퇴</span>
+                    )}
                   </div>
                 </div>
               </button>

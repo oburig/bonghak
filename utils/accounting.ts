@@ -1,4 +1,4 @@
-import { AccountingSettings, AccountingTransaction } from '../types';
+import { AccountingSettings, AccountingTransaction, Member, MemberStatus } from '../types';
 
 export const DEFAULT_ACCOUNTING_SETTINGS: AccountingSettings = {
   openingBalance: 0,
@@ -17,6 +17,27 @@ export const getKSTDate = (): string => {
 };
 
 export const getKSTYearMonth = (): string => getKSTDate().slice(0, 7);
+
+export const normalizeMemberStatus = (raw: any): MemberStatus => {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'paused' || s === '휴식' || s === '휴식중' || s === '휴회') return 'paused';
+  if (s === 'withdrawn' || s === '탈퇴' || s === '탈퇴함') return 'withdrawn';
+  return 'active';
+};
+
+/**
+ * 특정 월(YYYY-MM)의 회비 납부 대상자 여부
+ * - 활동중: 항상 대상
+ * - 휴식중 / 탈퇴: 상태 변경일 이전 월까지만 대상, 변경월 이후(또는 변경일 미입력) 제외
+ */
+export const isMemberDuesTarget = (member: Member, targetMonth: string): boolean => {
+  const status = normalizeMemberStatus(member.status);
+  if (status === 'active') return true;
+  if (member.statusDate && /^\d{4}-\d{2}/.test(member.statusDate)) {
+    return targetMonth < member.statusDate.slice(0, 7);
+  }
+  return false;
+};
 
 export const formatKRW = (amount: number): string => {
   const num = Number(amount) || 0;

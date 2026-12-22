@@ -22,6 +22,14 @@ export enum FormationType {
   F343 = '3-4-3'
 }
 
+export type MemberStatus = 'active' | 'paused' | 'withdrawn';
+
+export const MEMBER_STATUS_LABELS: Record<MemberStatus, string> = {
+  active: '활동중',
+  paused: '휴식중',
+  withdrawn: '탈퇴',
+};
+
 export interface Member {
   id: string;
   name: string;
@@ -29,6 +37,9 @@ export interface Member {
   position: Position;
   clubRole: ClubRole;
   photo?: string;
+  status?: MemberStatus;
+  statusDate?: string; // YYYY-MM-DD (휴식/탈퇴 시작일)
+  statusMemo?: string; // 사유/메모
 }
 
 export interface MatchRecord {

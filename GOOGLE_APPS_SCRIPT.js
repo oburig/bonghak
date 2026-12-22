@@ -9,7 +9,7 @@
  */
 
 const SHEET_HEADERS = {
-  Members: ['id', 'name', 'phone', 'position', 'photo', 'clubRole'],
+  Members: ['id', 'name', 'phone', 'position', 'photo', 'clubRole', 'status', 'statusDate', 'statusMemo'],
   Matches: ['id', 'date', 'teamA', 'teamB', 'scoreA', 'scoreB', 'records', 'photo', 'category', 'venue', 'memo'],
   Transactions: ['id', 'voucherNo', 'date', 'type', 'category', 'description', 'amount', 'paymentMethod', 'counterparty', 'drafter', 'approver', 'status', 'memo', 'linkedMemberId', 'linkedMonth', 'receiptPhoto', 'createdAt'],
   Dues: ['id', 'memberId', 'memberName', 'month', 'date', 'amount', 'paymentMethod', 'transactionId', 'memo', 'createdAt'],

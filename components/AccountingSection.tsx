@@ -29,7 +29,7 @@ import { ReportView } from './accounting/ReportView';
 import { TransactionFormModal } from './accounting/TransactionFormModal';
 import { ActiveAccountingUser } from './accounting/AccountingAuthModal';
 import { MemberAvatar } from './MemberAvatar';
-import { formatKRW, getKSTYearMonth } from '../utils/accounting';
+import { formatKRW, getKSTYearMonth, isMemberDuesTarget } from '../utils/accounting';
 
 interface AccountingSectionProps {
   members: Member[];
@@ -114,8 +114,11 @@ export const AccountingSection: React.FC<AccountingSectionProps> = ({
     const paidIds = new Set(
       duesPayments.filter((d) => d.month === ym).map((d) => d.memberId)
     );
-    const total = members.length;
-    const paid = members.filter((m) => paidIds.has(m.id)).length;
+    const targetList = members.filter(
+      (m) => isMemberDuesTarget(m, ym) || paidIds.has(m.id)
+    );
+    const total = targetList.length;
+    const paid = targetList.filter((m) => paidIds.has(m.id)).length;
     const rate = total > 0 ? Math.round((paid / total) * 100) : 0;
     return { ym, paid, total, rate };
   }, [duesPayments, members]);
