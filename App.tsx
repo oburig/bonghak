@@ -1,12 +1,15 @@
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { LayoutDashboard, Users, Trophy, PlayCircle, Shield, MessageCircle, Phone, Plus, Camera, Send, Edit2, Trash2, X, User, Hash, Calendar, RefreshCw, Loader2, Briefcase, WifiOff, Cloud, MapPin, Tag, AlertCircle, Info, Swords, Medal, Search, Filter, ChevronRight, Target, Award, Footprints, Image as ImageIcon, Lock, CheckCircle2, FileText, CircleDot } from 'lucide-react';
-import { Member, Match, MatchRecord, Position, ClubRole, PersonalStats } from './types';
+import { LayoutDashboard, Users, Trophy, PlayCircle, Shield, MessageCircle, Phone, Plus, Camera, Send, Edit2, Trash2, X, User, Hash, Calendar, RefreshCw, Loader2, Briefcase, WifiOff, Cloud, MapPin, Tag, AlertCircle, Info, Swords, Medal, Search, Filter, ChevronRight, Target, Award, Footprints, Image as ImageIcon, Lock, CheckCircle2, FileText, CircleDot, Wallet } from 'lucide-react';
+import { Member, Match, MatchRecord, Position, ClubRole, PersonalStats, AccountingTransaction, DuesPayment, AccountingSettings, PaymentMethod } from './types';
 import { INITIAL_MEMBERS } from './constants';
 import { TacticsBoard } from './components/TacticsBoard';
 import { MemberSelector } from './components/MemberSelector';
 import { MemberAvatar } from './components/MemberAvatar';
 import { PWAInstallButton, KakaoInAppBanner, PWAInstallModal, OfflineIndicator } from './components/PWAInstallUI';
+import { AccountingSection } from './components/AccountingSection';
+import { AccountingAuthModal, ActiveAccountingUser } from './components/accounting/AccountingAuthModal';
+import { DEFAULT_ACCOUNTING_SETTINGS, formatKRW, formatKoreanYearMonth, generateVoucherNo } from './utils/accounting';
 
 const getKSTDateString = () => {
   const now = new Date();
@@ -63,6 +66,25 @@ const App: React.FC = () => {
       return saved ? JSON.parse(saved) : [];
     } catch (e) { return []; }
   });
+  const [transactions, setTransactions] = useState<AccountingTransaction[]>(() => {
+    try {
+      const saved = localStorage.getItem('bh_transactions');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) { return []; }
+  });
+  const [duesPayments, setDuesPayments] = useState<DuesPayment[]>(() => {
+    try {
+      const saved = localStorage.getItem('bh_dues');
+      return saved ? JSON.parse(saved) : [];
+    } catch (e) { return []; }
+  });
+  const [accountingSettings, setAccountingSettings] = useState<AccountingSettings>(() => {
+    try {
+      const saved = localStorage.getItem('bh_accounting_settings');
+      return saved ? { ...DEFAULT_ACCOUNTING_SETTINGS, ...JSON.parse(saved) } : DEFAULT_ACCOUNTING_SETTINGS;
+    } catch (e) { return DEFAULT_ACCOUNTING_SETTINGS; }
+  });
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -80,10 +102,12 @@ const App: React.FC = () => {
   const [showPWAGuideModal, setShowPWAGuideModal] = useState(false);
   
   const [isAuthorized, setIsAuthorized] = useState(false);
+  const [accountingUser, setAccountingUser] = useState<ActiveAccountingUser | null>(null);
+  const [showAccountingAuthModal, setShowAccountingAuthModal] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState(false);
-  const [pendingAction, setPendingAction] = useState<{ type: 'tab' | 'action', value: string } | null>(null);
+  const [pendingAction, setPendingAction] = useState<{ type: 'tab' | 'action' | 'callback', value: string, callback?: () => void } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const memberPhotoInputRef = useRef<HTMLInputElement>(null);
@@ -123,6 +147,16 @@ const App: React.FC = () => {
 
   useEffect(() => { localStorage.setItem('bh_members', JSON.stringify(members)); }, [members]);
   useEffect(() => { localStorage.setItem('bh_matches', JSON.stringify(matches)); }, [matches]);
+  useEffect(() => { localStorage.setItem('bh_transactions', JSON.stringify(transactions)); }, [transactions]);
+  useEffect(() => { localStorage.setItem('bh_dues', JSON.stringify(duesPayments)); }, [duesPayments]);
+  useEffect(() => { localStorage.setItem('bh_accounting_settings', JSON.stringify(accountingSettings)); }, [accountingSettings]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 3000);
+  }, []);
 
   const safeJsonParse = (data: any): any[] => {
     if (!data) return [];
@@ -168,6 +202,60 @@ const App: React.FC = () => {
           memo: m.memo || '',
         })));
       }
+
+      if (data && Array.isArray(data.transactions) && data.transactions.length > 0) {
+        setTransactions(data.transactions.map((t: any) => ({
+          id: String(t.id),
+          voucherNo: String(t.voucherNo || ''),
+          date: parseToKSTDate(t.date),
+          type: t.type === 'income' ? 'income' : 'expense',
+          category: String(t.category || ''),
+          description: String(t.description || ''),
+          amount: Number(t.amount || 0),
+          paymentMethod: (t.paymentMethod || '계좌이체') as PaymentMethod,
+          counterparty: String(t.counterparty || '-'),
+          drafter: String(t.drafter || '사무국장'),
+          approver: String(t.approver || '회장'),
+          status: t.status === 'draft' ? 'draft' : 'approved',
+          memo: String(t.memo || ''),
+          linkedMemberId: t.linkedMemberId ? String(t.linkedMemberId) : undefined,
+          linkedMonth: t.linkedMonth ? String(t.linkedMonth) : undefined,
+          receiptPhoto: String(t.receiptPhoto || ''),
+          createdAt: String(t.createdAt || new Date().toISOString()),
+        })));
+      }
+
+      if (data && Array.isArray(data.dues) && data.dues.length > 0) {
+        setDuesPayments(data.dues.map((d: any) => ({
+          id: String(d.id),
+          memberId: String(d.memberId),
+          memberName: String(d.memberName || ''),
+          month: String(d.month || ''),
+          date: parseToKSTDate(d.date),
+          amount: Number(d.amount || 10000),
+          paymentMethod: (d.paymentMethod || '계좌이체') as PaymentMethod,
+          transactionId: String(d.transactionId || ''),
+          memo: String(d.memo || ''),
+          createdAt: String(d.createdAt || new Date().toISOString()),
+        })));
+      }
+
+      if (data && data.accountingSettings && typeof data.accountingSettings === 'object' && Object.keys(data.accountingSettings).length > 0) {
+        const parsedAuthorizedUsers = data.accountingSettings.authorizedUsers
+          ? safeJsonParse(data.accountingSettings.authorizedUsers)
+          : null;
+        setAccountingSettings((prev) => ({
+          ...prev,
+          openingBalance: Number(data.accountingSettings.openingBalance ?? prev.openingBalance),
+          defaultDuesAmount: Number(data.accountingSettings.defaultDuesAmount ?? prev.defaultDuesAmount),
+          clubName: String(data.accountingSettings.clubName || prev.clubName),
+          defaultDrafter: String(data.accountingSettings.defaultDrafter || prev.defaultDrafter),
+          defaultApprover: String(data.accountingSettings.defaultApprover || prev.defaultApprover),
+          bankInfo: String(data.accountingSettings.bankInfo ?? prev.bankInfo),
+          authorizedUsers: parsedAuthorizedUsers !== null ? parsedAuthorizedUsers : (prev.authorizedUsers || []),
+        }));
+      }
+
       setSyncStatus('success');
     } catch (error: any) {
       setSyncStatus('error');
@@ -176,16 +264,62 @@ const App: React.FC = () => {
 
   useEffect(() => { fetchData(); }, []);
 
-  const syncToSheet = async (payload: any) => {
+  const syncToSheet = async (payload: any, refetchAfter = true) => {
     setLoading(true);
     setSyncStatus('idle');
     try {
       await fetch(GOOGLE_SCRIPT_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload) });
       setSyncStatus('success');
-      setTimeout(() => fetchData(), 2000);
+      if (refetchAfter) setTimeout(() => fetchData(), 2000);
     } catch (error) { setSyncStatus('error'); }
     finally { setLoading(false); }
   };
+
+  const syncAccountingSilent = async (payload: any) => {
+    try {
+      await fetch(GOOGLE_SCRIPT_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      // Offline or older GAS deployment — localStorage keeps data safely
+    }
+  };
+
+  const transactionToRow = (tx: AccountingTransaction) => [
+    tx.id,
+    tx.voucherNo,
+    tx.date,
+    tx.type,
+    tx.category,
+    tx.description,
+    tx.amount,
+    tx.paymentMethod,
+    tx.counterparty,
+    tx.drafter,
+    tx.approver,
+    tx.status,
+    tx.memo || '',
+    tx.linkedMemberId || '',
+    tx.linkedMonth || '',
+    tx.receiptPhoto || '',
+    tx.createdAt,
+  ];
+
+  const duesToRow = (d: DuesPayment) => [
+    d.id,
+    d.memberId,
+    d.memberName,
+    d.month,
+    d.date,
+    d.amount,
+    d.paymentMethod,
+    d.transactionId,
+    d.memo || '',
+    d.createdAt,
+  ];
 
   const availableYears = useMemo(() => {
     const years = new Set<string>();
@@ -317,6 +451,23 @@ const App: React.FC = () => {
     return false;
   };
 
+  const requireAdminAuthCallback = (callback: () => void) => {
+    if (isAuthorized) {
+      callback();
+      return;
+    }
+    setPendingAction({ type: 'callback', value: 'admin', callback });
+    setShowPasswordModal(true);
+  };
+
+  const requireAuthCallback = (callback: () => void) => {
+    if (isAuthorized || accountingUser) {
+      callback();
+      return;
+    }
+    setShowAccountingAuthModal(true);
+  };
+
   const handlePasswordSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (passwordInput === ADMIN_PASSWORD) {
@@ -327,11 +478,242 @@ const App: React.FC = () => {
       
       if (pendingAction) {
         if (pendingAction.type === 'tab') setActiveTab(pendingAction.value);
+        else if (pendingAction.type === 'callback' && pendingAction.callback) pendingAction.callback();
         setPendingAction(null);
       }
     } else {
       setPasswordError(true);
     }
+  };
+
+  const handleRecordDues = ({
+    member,
+    months,
+    date,
+    amountPerMonth,
+    paymentMethod,
+    memo,
+  }: {
+    member: Member;
+    months: string[];
+    date: string;
+    amountPerMonth: number;
+    paymentMethod: PaymentMethod;
+    memo?: string;
+  }) => {
+    const nowIso = new Date().toISOString();
+    const newTxList: AccountingTransaction[] = [];
+    const newDuesList: DuesPayment[] = [];
+    let workingTx = [...transactions];
+
+    months.forEach((ym, idx) => {
+      const txId = `tx-dues-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`;
+      const duesId = `dues-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`;
+      const voucherNo = generateVoucherNo(date, workingTx);
+
+      const tx: AccountingTransaction = {
+        id: txId,
+        voucherNo,
+        date,
+        type: 'income',
+        category: '월회비',
+        description: `${member.name} ${formatKoreanYearMonth(ym)} 회비 납부`,
+        amount: Math.round(Number(amountPerMonth) || 10000),
+        paymentMethod,
+        counterparty: member.name,
+        drafter: accountingUser && !accountingUser.isAdmin ? accountingUser.name : (accountingSettings.defaultDrafter || '사무국장'),
+        approver: accountingSettings.defaultApprover || '회장',
+        status: 'approved',
+        memo: memo || '',
+        linkedMemberId: member.id,
+        linkedMonth: ym,
+        createdAt: nowIso,
+      };
+      const dues: DuesPayment = {
+        id: duesId,
+        memberId: member.id,
+        memberName: member.name,
+        month: ym,
+        date,
+        amount: Math.round(Number(amountPerMonth) || 10000),
+        paymentMethod,
+        transactionId: txId,
+        memo: memo || '',
+        createdAt: nowIso,
+      };
+
+      workingTx.push(tx);
+      newTxList.push(tx);
+      newDuesList.push(dues);
+    });
+
+    setTransactions((prev) => [...prev, ...newTxList]);
+    setDuesPayments((prev) => [...prev, ...newDuesList]);
+
+    newTxList.forEach((tx) =>
+      syncAccountingSilent({ type: 'Transactions', action: 'add', id: tx.id, row: transactionToRow(tx) })
+    );
+    newDuesList.forEach((d) =>
+      syncAccountingSilent({ type: 'Dues', action: 'add', id: d.id, row: duesToRow(d) })
+    );
+
+    const totalAmt = newDuesList.reduce((s, d) => s + d.amount, 0);
+    showToast(
+      months.length > 1
+        ? `${member.name}님 ${months.length}개월 회비(${formatKRW(totalAmt)}) 저장 · 수입결의서/금전출납부 연동 완료`
+        : `${member.name}님 ${formatKoreanYearMonth(months[0])} 회비(${formatKRW(totalAmt)}) 저장 · 수입결의서/금전출납부 연동 완료`
+    );
+  };
+
+  const handleBatchRecordDues = ({
+    members: targetMembers,
+    month,
+    date,
+    amount,
+    paymentMethod,
+  }: {
+    members: Member[];
+    month: string;
+    date: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+  }) => {
+    const nowIso = new Date().toISOString();
+    const newTxList: AccountingTransaction[] = [];
+    const newDuesList: DuesPayment[] = [];
+    let workingTx = [...transactions];
+
+    targetMembers.forEach((member, idx) => {
+      const txId = `tx-dues-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`;
+      const duesId = `dues-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`;
+      const voucherNo = generateVoucherNo(date, workingTx);
+      const tx: AccountingTransaction = {
+        id: txId,
+        voucherNo,
+        date,
+        type: 'income',
+        category: '월회비',
+        description: `${member.name} ${formatKoreanYearMonth(month)} 회비 납부`,
+        amount: Math.round(Number(amount) || 10000),
+        paymentMethod,
+        counterparty: member.name,
+        drafter: accountingUser && !accountingUser.isAdmin ? accountingUser.name : (accountingSettings.defaultDrafter || '사무국장'),
+        approver: accountingSettings.defaultApprover || '회장',
+        status: 'approved',
+        linkedMemberId: member.id,
+        linkedMonth: month,
+        createdAt: nowIso,
+      };
+      const dues: DuesPayment = {
+        id: duesId,
+        memberId: member.id,
+        memberName: member.name,
+        month,
+        date,
+        amount: Math.round(Number(amount) || 10000),
+        paymentMethod,
+        transactionId: txId,
+        createdAt: nowIso,
+      };
+      workingTx.push(tx);
+      newTxList.push(tx);
+      newDuesList.push(dues);
+    });
+
+    setTransactions((prev) => [...prev, ...newTxList]);
+    setDuesPayments((prev) => [...prev, ...newDuesList]);
+
+    newTxList.forEach((tx) =>
+      syncAccountingSilent({ type: 'Transactions', action: 'add', id: tx.id, row: transactionToRow(tx) })
+    );
+    newDuesList.forEach((d) =>
+      syncAccountingSilent({ type: 'Dues', action: 'add', id: d.id, row: duesToRow(d) })
+    );
+
+    showToast(
+      `${targetMembers.length}명 ${formatKoreanYearMonth(month)} 회비 일괄 납부(${formatKRW(
+        targetMembers.length * amount
+      )}) 및 회계장부 연동 완료`
+    );
+  };
+
+  const handleCancelDues = (payment: DuesPayment) => {
+    setDuesPayments((prev) => prev.filter((p) => p.id !== payment.id));
+    if (payment.transactionId) {
+      setTransactions((prev) => prev.filter((t) => t.id !== payment.transactionId));
+      syncAccountingSilent({ type: 'Transactions', action: 'delete', id: payment.transactionId, row: [] });
+    }
+    syncAccountingSilent({ type: 'Dues', action: 'delete', id: payment.id, row: [] });
+    showToast(`${payment.memberName}님 ${formatKoreanYearMonth(payment.month)} 회비 납부 취소 완료`);
+  };
+
+  const handleSaveTransaction = (tx: AccountingTransaction, isEdit: boolean) => {
+    setTransactions((prev) =>
+      isEdit ? prev.map((item) => (item.id === tx.id ? tx : item)) : [...prev, tx]
+    );
+    if (isEdit && tx.linkedMemberId) {
+      setDuesPayments((prev) =>
+        prev.map((d) =>
+          d.transactionId === tx.id
+            ? { ...d, date: tx.date, amount: tx.amount, paymentMethod: tx.paymentMethod, memo: tx.memo }
+            : d
+        )
+      );
+    }
+    syncAccountingSilent({
+      type: 'Transactions',
+      action: isEdit ? 'update' : 'add',
+      id: tx.id,
+      row: transactionToRow(tx),
+    });
+    showToast(isEdit ? `결의서(${tx.voucherNo}) 수정 완료` : `결의서(${tx.voucherNo}) 등록 및 장부 반영 완료`);
+  };
+
+  const handleDeleteTransaction = (tx: AccountingTransaction) => {
+    setTransactions((prev) => prev.filter((item) => item.id !== tx.id));
+    syncAccountingSilent({ type: 'Transactions', action: 'delete', id: tx.id, row: [] });
+    if (tx.linkedMemberId) {
+      const linked = duesPayments.filter((d) => d.transactionId === tx.id);
+      setDuesPayments((prev) => prev.filter((d) => d.transactionId !== tx.id));
+      linked.forEach((d) =>
+        syncAccountingSilent({ type: 'Dues', action: 'delete', id: d.id, row: [] })
+      );
+    }
+    showToast(`결의서(${tx.voucherNo}) 삭제 완료`);
+  };
+
+  const handleToggleApproveTransaction = (tx: AccountingTransaction) => {
+    const nextStatus = tx.status === 'approved' ? 'draft' : 'approved';
+    const updated: AccountingTransaction = { ...tx, status: nextStatus };
+    setTransactions((prev) => prev.map((item) => (item.id === tx.id ? updated : item)));
+    syncAccountingSilent({
+      type: 'Transactions',
+      action: 'update',
+      id: updated.id,
+      row: transactionToRow(updated),
+    });
+    showToast(nextStatus === 'approved' ? `결의서(${tx.voucherNo}) 결재 완료` : `결의서(${tx.voucherNo}) 결재 취소`);
+  };
+
+  const handleSaveAccountingSettings = (nextSettings: AccountingSettings) => {
+    setAccountingSettings(nextSettings);
+    syncAccountingSilent({
+      type: 'AccountingSettings',
+      action: 'update',
+      id: 'default',
+      row: [
+        'default',
+        nextSettings.openingBalance,
+        nextSettings.defaultDuesAmount,
+        nextSettings.clubName,
+        nextSettings.defaultDrafter,
+        nextSettings.defaultApprover,
+        nextSettings.bankInfo,
+        nextSettings.updatedAt || new Date().toISOString(),
+        JSON.stringify(nextSettings.authorizedUsers || []),
+      ],
+    });
+    showToast('회계 설정이 저장되었습니다.');
   };
 
   const filteredMembers = useMemo(() => {
@@ -673,11 +1055,18 @@ const App: React.FC = () => {
     { id: 'matches_list', icon: PlayCircle, label: '경기' },
     { id: 'members', icon: Users, label: '회원' },
     { id: 'stats', icon: Trophy, label: '기록' },
+    { id: 'accounting', icon: Wallet, label: '회계' },
   ];
 
   const handleTabSelect = (tabId: string) => {
     if (tabId === 'members') {
       checkAuth('tab', 'members');
+    } else if (tabId === 'accounting') {
+      if (isAuthorized || accountingUser) {
+        setActiveTab('accounting');
+      } else {
+        setShowAccountingAuthModal(true);
+      }
     } else {
       setActiveTab(tabId);
     }
@@ -685,8 +1074,18 @@ const App: React.FC = () => {
 
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 relative pb-20 md:pb-8">
+      {toastMessage && (
+        <div
+          role="status"
+          className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto z-[95] bg-[#073763] text-white px-4 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-bold flex items-center gap-2 max-w-md ml-auto no-print"
+        >
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
       {loading && (
-        <div className="fixed inset-0 bg-white/60 backdrop-blur-[1px] z-[100] flex items-center justify-center">
+        <div className="fixed inset-0 bg-white/60 backdrop-blur-[1px] z-[100] flex items-center justify-center no-print">
           <div className="bg-white p-4 rounded-2xl shadow-xl flex items-center gap-3 border border-[#073763]/10">
             <Loader2 className="w-6 h-6 animate-spin text-[#073763]" />
             <span className="font-bold text-sm text-[#073763]">데이터 동기화 중...</span>
@@ -694,7 +1093,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      <header className="bg-[#073763] text-white sticky top-0 z-30 shadow-md">
+      <header className="bg-[#073763] text-white sticky top-0 z-30 shadow-md no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <button
             onClick={() => setActiveTab('dashboard')}
@@ -1116,9 +1515,40 @@ const App: React.FC = () => {
             </div>
           </div>
         )}
+
+        {activeTab === 'accounting' && (isAuthorized || accountingUser) && (
+          <AccountingSection
+            members={members}
+            transactions={transactions}
+            duesPayments={duesPayments}
+            settings={accountingSettings}
+            isAuthorized={isAuthorized}
+            currentUser={
+              accountingUser ||
+              (isAuthorized
+                ? { memberId: 'admin', name: '총괄 관리자', label: '관리자', isAdmin: true }
+                : null)
+            }
+            onLockAccounting={() => {
+              setAccountingUser(null);
+              setIsAuthorized(false);
+              setActiveTab('dashboard');
+              showToast('회계 메뉴가 잠금 처리되었습니다.');
+            }}
+            onRequireAuth={requireAuthCallback}
+            onRequireAdminAuth={requireAdminAuthCallback}
+            onRecordDues={handleRecordDues}
+            onBatchRecordDues={handleBatchRecordDues}
+            onCancelDues={handleCancelDues}
+            onSaveTransaction={handleSaveTransaction}
+            onDeleteTransaction={handleDeleteTransaction}
+            onToggleApproveTransaction={handleToggleApproveTransaction}
+            onSaveSettings={handleSaveAccountingSettings}
+          />
+        )}
       </main>
 
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 flex justify-around items-center h-16 safe-pb z-30">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-slate-200 flex justify-around items-center h-16 safe-pb z-30 no-print">
         {navTabs.map(tab => (
           <button 
             key={tab.id} 
@@ -1392,6 +1822,20 @@ const App: React.FC = () => {
         </div>
       )}
       {selectedMatchDetail && <MatchDetailModal match={selectedMatchDetail} onClose={() => setSelectedMatchDetail(null)} />}
+      <AccountingAuthModal
+        isOpen={showAccountingAuthModal}
+        members={members}
+        authorizedUsers={accountingSettings.authorizedUsers || []}
+        adminPassword={ADMIN_PASSWORD}
+        onClose={() => setShowAccountingAuthModal(false)}
+        onSuccess={(user) => {
+          setAccountingUser(user);
+          if (user.isAdmin) setIsAuthorized(true);
+          setShowAccountingAuthModal(false);
+          setActiveTab('accounting');
+          showToast(`${user.name}님으로 회계 메뉴에 입장했습니다.`);
+        }}
+      />
       <PWAInstallModal isOpen={showPWAGuideModal} onClose={() => setShowPWAGuideModal(false)} />
       <OfflineIndicator />
     </div>
