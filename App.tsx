@@ -110,6 +110,7 @@ const App: React.FC = () => {
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [accountingUser, setAccountingUser] = useState<ActiveAccountingUser | null>(null);
   const [showAccountingAuthModal, setShowAccountingAuthModal] = useState(false);
+  const [authTargetTab, setAuthTargetTab] = useState<'members' | 'accounting'>('accounting');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState(false);
@@ -1054,6 +1055,9 @@ const App: React.FC = () => {
         handleSaveAccountingSettings(nextSettings);
         if (accountingUser && accountingUser.memberId === memberId) {
           setAccountingUser(null);
+          if (activeTab === 'accounting' || activeTab === 'members') {
+            setActiveTab('dashboard');
+          }
         }
         showToast(`${updatedMember.name}님이 탈퇴회원으로 처리되어 회계 접근 권한이 자동 해제되었습니다.`);
       } else {
@@ -1351,10 +1355,11 @@ const App: React.FC = () => {
   ];
 
   const handleTabSelect = (tabId: string) => {
-    if (tabId === 'accounting') {
+    if (tabId === 'accounting' || tabId === 'members') {
       if (isAuthorized || accountingUser) {
-        setActiveTab('accounting');
+        setActiveTab(tabId);
       } else {
+        setAuthTargetTab(tabId);
         setShowAccountingAuthModal(true);
       }
     } else {
@@ -1429,7 +1434,7 @@ const App: React.FC = () => {
                 onClick={() => {
                   setAccountingUser(null);
                   setIsAuthorized(false);
-                  if (activeTab === 'accounting') {
+                  if (activeTab === 'accounting' || activeTab === 'members') {
                     setActiveTab('dashboard');
                   }
                   showToast('로그아웃(잠금)되었습니다.');
@@ -1741,7 +1746,7 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {activeTab === 'members' && (
+        {activeTab === 'members' && (isAuthorized || accountingUser) && (
           <div className="space-y-4 sm:space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -1878,14 +1883,14 @@ const App: React.FC = () => {
                       </button>
                     )}
                     <button
-                      onClick={() => window.location.href = `sms:${m.phone}`}
+                      onClick={() => window.location.href = `sms:${m.phone.replace(/[^\d+-]/g, '')}`}
                       aria-label={`${m.name} 문자 보내기`}
                       className="min-w-[38px] min-h-[38px] flex items-center justify-center bg-white border border-slate-200 hover:bg-blue-50 hover:border-blue-200 text-[#2563eb] rounded-xl transition-colors"
                     >
                       <MessageCircle className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={() => window.location.href = `tel:${m.phone}`}
+                      onClick={() => window.location.href = `tel:${m.phone.replace(/[^\d+-]/g, '')}`}
                       aria-label={`${m.name} 전화 걸기`}
                       className="min-w-[38px] min-h-[38px] flex items-center justify-center bg-white border border-slate-200 hover:bg-[#073763]/5 hover:border-[#073763]/30 text-[#073763] rounded-xl transition-colors"
                     >
@@ -2469,6 +2474,7 @@ const App: React.FC = () => {
       {selectedMatchDetail && <MatchDetailModal match={selectedMatchDetail} onClose={() => setSelectedMatchDetail(null)} />}
       <AccountingAuthModal
         isOpen={showAccountingAuthModal}
+        targetLabel={authTargetTab === 'members' ? '회원 메뉴' : '회계 메뉴'}
         members={members}
         authorizedUsers={accountingSettings.authorizedUsers || []}
         adminPassword={ADMIN_PASSWORD}
@@ -2477,8 +2483,8 @@ const App: React.FC = () => {
           setAccountingUser(user);
           if (user.isAdmin) setIsAuthorized(true);
           setShowAccountingAuthModal(false);
-          setActiveTab('accounting');
-          showToast(`${user.name}님으로 회계 메뉴에 입장했습니다.`);
+          setActiveTab(authTargetTab);
+          showToast(`${user.name}님으로 ${authTargetTab === 'members' ? '회원' : '회계'} 메뉴에 입장했습니다.`);
         }}
       />
       <PWAInstallModal isOpen={showPWAGuideModal} onClose={() => setShowPWAGuideModal(false)} />

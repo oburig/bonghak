@@ -375,22 +375,24 @@ export const DuesView: React.FC<DuesViewProps> = ({
           return (
             <div
               key={member.id}
-              className={`p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                isPaid ? 'bg-emerald-50/25' : 'hover:bg-slate-50/70'
+              className={`p-3 sm:p-4 flex justify-between gap-2 sm:gap-3 transition-colors ${
+                isPaid
+                  ? 'flex-col sm:flex-row sm:items-center bg-emerald-50/25'
+                  : 'flex-row items-center hover:bg-slate-50/70'
               }`}
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
 
                 <MemberAvatar
                   src={member.photo}
                   name={member.name}
-                  className="w-10 h-10 rounded-full shrink-0"
-                  iconClassName="w-5 h-5"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full shrink-0"
+                  iconClassName="w-4 h-4 sm:w-5 sm:h-5"
                 />
 
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-bold text-slate-900 truncate">{member.name}</span>
+                    <span className="font-bold text-sm sm:text-base text-slate-900 truncate">{member.name}</span>
                     {normalizeMemberStatus(member.status) === 'paused' && (
                       <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
                         준회원
@@ -401,11 +403,11 @@ export const DuesView: React.FC<DuesViewProps> = ({
                         탈퇴회원
                       </span>
                     )}
-                    <span className="text-xs text-slate-400 whitespace-nowrap">
+                    <span className="text-[11px] sm:text-xs text-slate-400 whitespace-nowrap shrink-0">
                       {member.clubRole || '회원'} · {member.position}
                     </span>
                   </div>
-                  <div className="text-xs mt-0.5 tabular-nums">
+                  <div className={`text-[11px] sm:text-xs mt-0.5 tabular-nums ${isPaid ? '' : 'truncate'}`}>
                     {isPaid ? (
                       <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
                         <Check className="w-3.5 h-3.5 stroke-[2.5px] shrink-0" />
@@ -421,13 +423,17 @@ export const DuesView: React.FC<DuesViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 pl-[52px] sm:pl-0 shrink-0">
+              <div
+                className={`flex items-center gap-1.5 sm:gap-2 shrink-0 ${
+                  isPaid ? 'pl-[46px] sm:pl-0' : ''
+                }`}
+              >
                 <button
                   onClick={() => {
                     setHistoryMember(member);
                     setHistoryYear(targetMonth.slice(0, 4));
                   }}
-                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 whitespace-nowrap"
+                  className="min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 whitespace-nowrap"
                 >
                   <History className="w-3.5 h-3.5" />
                   <span>이력</span>
@@ -437,13 +443,13 @@ export const DuesView: React.FC<DuesViewProps> = ({
                   <>
                     <button
                       onClick={() => handleOpenDetailPay(member)}
-                      className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold whitespace-nowrap"
+                      className="min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold whitespace-nowrap"
                     >
                       추가납부
                     </button>
                     <button
                       onClick={() => setCancelTarget(latestPayment)}
-                      className="min-h-[40px] px-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold flex items-center gap-1 whitespace-nowrap"
+                      className="min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold flex items-center gap-1 whitespace-nowrap"
                     >
                       <Undo2 className="w-3.5 h-3.5" />
                       <span>취소</span>
@@ -453,7 +459,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
                   <button
                     onClick={() => handleOpenDetailPay(member)}
                     aria-label={`${member.name} 회비 납부`}
-                    className="min-h-[40px] px-4 rounded-xl bg-[#073763] hover:bg-[#0a4a84] active:scale-[0.98] text-white text-xs font-bold whitespace-nowrap transition-all"
+                    className="min-h-[36px] sm:min-h-[40px] px-3 sm:px-4 rounded-xl bg-[#073763] hover:bg-[#0a4a84] active:scale-[0.98] text-white text-xs font-bold whitespace-nowrap transition-all"
                   >
                     납부
                   </button>

@@ -12,6 +12,7 @@ export interface ActiveAccountingUser {
 
 interface AccountingAuthModalProps {
   isOpen: boolean;
+  targetLabel?: string;
   members: Member[];
   authorizedUsers: AuthorizedAccountingUser[];
   adminPassword: string;
@@ -21,6 +22,7 @@ interface AccountingAuthModalProps {
 
 export const AccountingAuthModal: React.FC<AccountingAuthModalProps> = ({
   isOpen,
+  targetLabel = '회계 메뉴',
   members,
   authorizedUsers,
   adminPassword,
@@ -125,10 +127,10 @@ export const AccountingAuthModal: React.FC<AccountingAuthModalProps> = ({
             </div>
             <div>
               <h3 id="accounting-auth-title" className="text-lg font-bold">
-                회계 메뉴 접근 인증
+                {targetLabel} 접근 인증
               </h3>
               <p className="text-xs text-white/75 mt-0.5">
-                관리자가 지정한 회원만 열람 및 관리할 수 있습니다
+                관리자 및 권한 허용 회원만 열람·관리할 수 있습니다
               </p>
             </div>
           </div>
@@ -295,7 +297,7 @@ export const AccountingAuthModal: React.FC<AccountingAuthModalProps> = ({
                 type="submit"
                 className="flex-[2] min-h-[46px] rounded-2xl bg-[#073763] hover:bg-[#0a4a84] text-white text-sm font-bold"
               >
-                회계 메뉴 입장
+                {targetLabel} 입장
               </button>
             )}
           </div>
