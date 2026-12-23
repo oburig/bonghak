@@ -89,6 +89,7 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const loadingRef = useRef(false);
+  const lastWriteAtRef = useRef(0);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [activeTab, setActiveTab] = useState('dashboard');
   const [showMatchForm, setShowMatchForm] = useState(false);
@@ -175,6 +176,7 @@ const App: React.FC = () => {
   const fetchData = useCallback(async (silent = false): Promise<boolean> => {
     if (loadingRef.current) return false;
     loadingRef.current = true;
+    const fetchStartedAt = Date.now();
     if (!silent) setLoading(true);
     setSyncStatus('idle');
     try {
@@ -184,6 +186,10 @@ const App: React.FC = () => {
       const text = await response.text();
       let data;
       try { data = JSON.parse(text); } catch (e) { throw new Error("Invalid JSON"); }
+
+      if (lastWriteAtRef.current > fetchStartedAt) {
+        return false;
+      }
       
       if (data && data.members && Array.isArray(data.members)) {
         const validatedRaw = data.members.filter((m: any) => m && (m.id || m.name));
@@ -237,8 +243,9 @@ const App: React.FC = () => {
         })));
       }
 
-      if (data && Array.isArray(data.transactions) && data.transactions.length > 0) {
-        setTransactions(data.transactions.map((t: any) => ({
+      if (data && Array.isArray(data.transactions)) {
+        const validTx = data.transactions.filter((t: any) => t && String(t.id ?? '').trim() !== '');
+        setTransactions(validTx.map((t: any) => ({
           id: String(t.id),
           voucherNo: String(t.voucherNo || ''),
           date: parseToKSTDate(t.date),
@@ -259,8 +266,9 @@ const App: React.FC = () => {
         })));
       }
 
-      if (data && Array.isArray(data.dues) && data.dues.length > 0) {
-        setDuesPayments(data.dues.map((d: any) => ({
+      if (data && Array.isArray(data.dues)) {
+        const validDues = data.dues.filter((d: any) => d && String(d.id ?? '').trim() !== '');
+        setDuesPayments(validDues.map((d: any) => ({
           id: String(d.id),
           memberId: String(d.memberId),
           memberName: String(d.memberName || ''),
@@ -366,11 +374,38 @@ const App: React.FC = () => {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  useEffect(() => {
+    if (activeTab === 'accounting' && Date.now() - lastWriteAtRef.current > 5000) {
+      fetchData(true);
+    }
+  }, [activeTab, fetchData]);
+
+  useEffect(() => {
+    const refreshIfIdle = () => {
+      if (Date.now() - lastWriteAtRef.current > 5000) {
+        fetchData(true);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshIfIdle();
+      }
+    };
+    window.addEventListener('focus', refreshIfIdle);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', refreshIfIdle);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [fetchData]);
+
   const syncToSheet = async (payload: any, refetchAfter = true) => {
+    lastWriteAtRef.current = Date.now();
     setLoading(true);
     setSyncStatus('idle');
     try {
       await fetch(GOOGLE_SCRIPT_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload) });
+      lastWriteAtRef.current = Date.now();
       setSyncStatus('success');
       if (refetchAfter) setTimeout(() => fetchData(), 2000);
     } catch (error) { setSyncStatus('error'); }
@@ -378,6 +413,7 @@ const App: React.FC = () => {
   };
 
   const syncAccountingSilent = async (payload: any) => {
+    lastWriteAtRef.current = Date.now();
     try {
       await fetch(GOOGLE_SCRIPT_URL, {
         method: 'POST',
@@ -385,6 +421,7 @@ const App: React.FC = () => {
         headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify(payload),
       });
+      lastWriteAtRef.current = Date.now();
     } catch {
       // Offline or older GAS deployment — localStorage keeps data safely
     }
@@ -1005,7 +1042,7 @@ const App: React.FC = () => {
     ];
     syncToSheet({ type: 'Members', action: isNew ? 'add' : 'update', id: memberId, row });
 
-    // 탈퇴 처리 시 회계 접근 권한이 있던 회원이면 자동 해제
+    // 탈퇴회원 처리 시 회계 접근 권한이 있던 회원이면 자동 해제
     if (status === 'withdrawn') {
       const currentAuthUsers = accountingSettings.authorizedUsers || [];
       if (currentAuthUsers.some((au) => au.memberId === memberId)) {
@@ -1018,14 +1055,14 @@ const App: React.FC = () => {
         if (accountingUser && accountingUser.memberId === memberId) {
           setAccountingUser(null);
         }
-        showToast(`${updatedMember.name}님이 탈퇴 처리되어 회계 접근 권한이 자동 해제되었습니다.`);
+        showToast(`${updatedMember.name}님이 탈퇴회원으로 처리되어 회계 접근 권한이 자동 해제되었습니다.`);
       } else {
-        showToast(`${updatedMember.name}님이 탈퇴 처리되었습니다. 과거 기록은 유지됩니다.`);
+        showToast(`${updatedMember.name}님이 탈퇴회원으로 처리되었습니다. 과거 기록은 유지됩니다.`);
       }
     } else if (status === 'paused') {
-      showToast(`${updatedMember.name}님이 휴식중으로 변경되었습니다. (회비 대상 제외)`);
+      showToast(`${updatedMember.name}님이 준회원으로 변경되었습니다. (회비 납부 의무 제외)`);
     } else {
-      showToast(isNew ? `${updatedMember.name}님이 등록되었습니다.` : `${updatedMember.name}님 정보가 저장되었습니다.`);
+      showToast(isNew ? `${updatedMember.name}님이 정회원으로 등록되었습니다.` : `${updatedMember.name}님 정보가 저장되었습니다.`);
     }
 
     setShowMemberForm(false);
@@ -1505,7 +1542,7 @@ const App: React.FC = () => {
                   <div className="text-xl font-black text-[#073763] mt-1 leading-tight">{teamTotalStats.total}<span className="text-xs font-bold text-slate-400 ml-0.5">경기</span></div>
                 </div>
                 <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3.5">
-                  <div className="text-[11px] font-semibold text-slate-500">활동 회원</div>
+                  <div className="text-[11px] font-semibold text-slate-500">정회원</div>
                   <div className="text-xl font-black text-[#073763] mt-1 leading-tight">{memberStatusCounts.active}<span className="text-xs font-bold text-slate-400 ml-0.5">명</span></div>
                 </div>
                 <button
@@ -1712,7 +1749,7 @@ const App: React.FC = () => {
                   회원 명단 ({statusFilteredMembers.length})
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                  활동 {memberStatusCounts.active} · 휴식 {memberStatusCounts.paused} · 탈퇴 {memberStatusCounts.withdrawn}
+                  정회원 {memberStatusCounts.active} · 준회원 {memberStatusCounts.paused} · 탈퇴회원 {memberStatusCounts.withdrawn}
                 </p>
               </div>
               <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -1740,13 +1777,13 @@ const App: React.FC = () => {
               </div>
             </div>
 
-            {/* 활동 상태 필터 + 포지션 필터 */}
+            {/* 회원 구분 필터 + 포지션 필터 */}
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
               <div className="flex items-center gap-1 p-1 bg-[#073763]/10 rounded-xl w-fit max-w-full overflow-x-auto no-scrollbar tabular-nums">
                 {([
-                  { id: 'active', label: `활동중 ${memberStatusCounts.active}` },
-                  { id: 'paused', label: `휴식중 ${memberStatusCounts.paused}` },
-                  { id: 'withdrawn', label: `탈퇴 ${memberStatusCounts.withdrawn}` },
+                  { id: 'active', label: `정회원 ${memberStatusCounts.active}` },
+                  { id: 'paused', label: `준회원 ${memberStatusCounts.paused}` },
+                  { id: 'withdrawn', label: `탈퇴회원 ${memberStatusCounts.withdrawn}` },
                   { id: 'all', label: `전체 ${memberStatusCounts.all}` },
                 ] as const).map((item) => (
                   <button
@@ -1808,12 +1845,12 @@ const App: React.FC = () => {
                       <span className="font-bold text-slate-900 truncate">{m.name}</span>
                       {st === 'paused' && (
                         <span className="text-[11px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0">
-                          휴식중
+                          준회원
                         </span>
                       )}
                       {st === 'withdrawn' && (
                         <span className="text-[11px] font-bold text-slate-600 bg-slate-200 px-1.5 py-0.5 rounded-md whitespace-nowrap shrink-0">
-                          탈퇴
+                          탈퇴회원
                         </span>
                       )}
                     </div>
@@ -2004,7 +2041,7 @@ const App: React.FC = () => {
                       <td className="p-3 sm:p-3.5 font-bold text-slate-900 whitespace-nowrap sticky left-0 bg-white group-hover:bg-slate-50/80 transition-colors">
                         <span>{s.name}</span>
                         {normalizeMemberStatus(members.find((m) => m.id === s.memberId)?.status) === 'paused' && (
-                          <span className="ml-1.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">휴식</span>
+                          <span className="ml-1.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">준회원</span>
                         )}
                       </td>
                       <td className={`p-3 sm:p-3.5 text-center ${statsSort === 'appearances' ? 'font-black text-[#073763] bg-[#073763]/[0.03]' : 'text-slate-700'}`}>{s.appearances}</td>
@@ -2189,7 +2226,7 @@ const App: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="text-xs font-bold text-slate-500 mb-1.5 block ml-1">활동 상태</label>
+                  <label className="text-xs font-bold text-slate-500 mb-1.5 block ml-1">회원 구분</label>
                   <div className="grid grid-cols-3 gap-2">
                     {(['active', 'paused', 'withdrawn'] as MemberStatus[]).map((st) => {
                       const current = normalizeMemberStatus(editingMember?.status);
@@ -2229,12 +2266,12 @@ const App: React.FC = () => {
                     <div className="mt-3 space-y-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
                       <p className="text-[11px] font-medium text-slate-600 leading-relaxed">
                         {normalizeMemberStatus(editingMember?.status) === 'withdrawn'
-                          ? '탈퇴 시 회비 납부·통계·신규 경기/전술 선택에서 제외되며, 과거 경기 기록과 회계 내역은 그대로 유지됩니다.'
-                          : '휴식중에는 회비 납부 대상에서 제외되며, 기존 기록은 그대로 유지됩니다.'}
+                          ? '탈퇴회원은 회비 납부·통계·신규 경기/전술 선택에서 제외되며, 과거 경기 기록과 회계 내역은 그대로 유지됩니다.'
+                          : '준회원은 회비 납부 의무 대상에서 제외되며, 기존 경기 기록과 참여는 그대로 유지됩니다.'}
                       </p>
                       <div>
                         <label className="text-[11px] font-bold text-slate-500 mb-1 block">
-                          {normalizeMemberStatus(editingMember?.status) === 'withdrawn' ? '탈퇴일' : '휴식 시작일'}
+                          {normalizeMemberStatus(editingMember?.status) === 'withdrawn' ? '탈퇴일' : '준회원 전환일'}
                         </label>
                         <input
                           type="date"
@@ -2250,7 +2287,7 @@ const App: React.FC = () => {
                           placeholder={
                             normalizeMemberStatus(editingMember?.status) === 'withdrawn'
                               ? '예: 타지역 이사 탈퇴'
-                              : '예: 무릎 부상으로 휴식'
+                              : '예: 부상 또는 개인 사정으로 준회원 전환'
                           }
                           value={editingMember?.statusMemo || ''}
                           onChange={(e) => setEditingMember({ ...editingMember, statusMemo: e.target.value })}

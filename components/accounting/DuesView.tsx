@@ -97,7 +97,7 @@ export const DuesView: React.FC<DuesViewProps> = ({
     return map;
   }, [duesPayments, targetMonth]);
 
-  // 해당 월 납부 대상 회원 (휴식중/탈퇴 회원은 변경월 이후 제외, 단 이미 납부 내역이 있으면 유지)
+  // 해당 월 납부 의무 대상 회원 (정회원만 의무 대상, 준회원/탈퇴회원은 전환월 이후 제외하되 기존 납부 내역은 유지)
   const targetMembers = useMemo(() => {
     return members.filter(
       (m) => isMemberDuesTarget(m, targetMonth) || (paymentByMember[m.id] || []).length > 0
@@ -290,8 +290,8 @@ export const DuesView: React.FC<DuesViewProps> = ({
           <div className="text-xs font-semibold text-slate-500">대상 회원</div>
           <div className="text-2xl font-bold text-slate-900 mt-1">{summary.totalMembers}명</div>
           <div className="text-xs text-slate-400 mt-1">
-            {formatKoreanYearMonth(targetMonth)}
-            {excludedCount > 0 ? ` · 휴식·탈퇴 ${excludedCount}명 제외` : ''}
+            {formatKoreanYearMonth(targetMonth)} · 정회원 기준
+            {excludedCount > 0 ? ` (준·탈퇴 ${excludedCount}명 제외)` : ''}
           </div>
         </div>
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
@@ -393,12 +393,12 @@ export const DuesView: React.FC<DuesViewProps> = ({
                     <span className="font-bold text-slate-900 truncate">{member.name}</span>
                     {normalizeMemberStatus(member.status) === 'paused' && (
                       <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
-                        휴식중
+                        준회원
                       </span>
                     )}
                     {normalizeMemberStatus(member.status) === 'withdrawn' && (
                       <span className="text-[10px] font-bold text-slate-600 bg-slate-200 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
-                        탈퇴
+                        탈퇴회원
                       </span>
                     )}
                     <span className="text-xs text-slate-400 whitespace-nowrap">
