@@ -82,6 +82,53 @@ export const controlFromMidpoint = (
 });
 
 /**
+ * 시작점이나 끝점을 연장·이동할 때 기존 곡선의 휘어짐 비율을 자연스럽게 유지합니다.
+ */
+export const scaleCurveControlForEndpoints = (
+  prev: Pick<TacticalArrow, 'x1' | 'y1' | 'x2' | 'y2' | 'cx' | 'cy' | 'curved'>,
+  newX1: number,
+  newY1: number,
+  newX2: number,
+  newY2: number
+): { cx: number; cy: number } => {
+  if (!prev.curved) {
+    return { cx: (newX1 + newX2) / 2, cy: (newY1 + newY2) / 2 };
+  }
+
+  const oldDx = (prev.x2 - prev.x1) * 3;
+  const oldDy = (prev.y2 - prev.y1) * 4;
+  const oldLen = Math.hypot(oldDx, oldDy);
+
+  const newDx = (newX2 - newX1) * 3;
+  const newDy = (newY2 - newY1) * 4;
+  const newLen = Math.hypot(newDx, newDy);
+
+  if (oldLen < 1 || newLen < 1) {
+    return { cx: (newX1 + newX2) / 2, cy: (newY1 + newY2) / 2 };
+  }
+
+  const oldNx = -oldDy / oldLen;
+  const oldNy = oldDx / oldLen;
+  const oldMidX = (prev.x1 + prev.x2) / 2;
+  const oldMidY = (prev.y1 + prev.y2) / 2;
+  const offX = (prev.cx - oldMidX) * 3;
+  const offY = (prev.cy - oldMidY) * 4;
+
+  // 기존 곡선의 방향성 있는 휘어짐 비율(signed bend ratio)
+  const signedRatio = (offX * oldNx + offY * oldNy) / oldLen;
+  const clampedRatio = Math.max(-1.2, Math.min(1.2, signedRatio));
+
+  const newNx = -newDy / newLen;
+  const newNy = newDx / newLen;
+  const newOffset = clampedRatio * newLen;
+
+  return {
+    cx: clampPercent((newX1 + newX2) / 2 + (newNx * newOffset) / 3, -20, 120),
+    cy: clampPercent((newY1 + newY2) / 2 + (newNy * newOffset) / 4, -20, 120),
+  };
+};
+
+/**
  * SVG/Canvas 공통: 화살촉 좌표와 선 끝점을 계산합니다.
  */
 export const getArrowHeadGeometry = (

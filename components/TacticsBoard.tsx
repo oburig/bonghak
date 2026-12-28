@@ -25,6 +25,7 @@ import {
   getArrowHeadGeometry,
   getArrowMidpointOnCurve,
   renderTacticsBoardToBlob,
+  scaleCurveControlForEndpoints,
 } from '../utils/tacticsCanvas';
 
 interface Props {
@@ -201,7 +202,10 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
   const [arrowStyle, setArrowStyle] = useState<ArrowStyle>('solid');
   const [arrowCurved, setArrowCurved] = useState<boolean>(true);
   const [draftArrow, setDraftArrow] = useState<TacticalArrow | null>(null);
-  const [editingArrowId, setEditingArrowId] = useState<string | null>(null);
+  const [editingArrow, setEditingArrow] = useState<{
+    id: string;
+    part: 'start' | 'mid' | 'end';
+  } | null>(null);
 
   // 이미지 공유/저장 상태
   const [isExporting, setIsExporting] = useState(false);
@@ -321,11 +325,15 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
     });
   };
 
-  const handleHandlePointerDown = (e: React.PointerEvent, arrowId: string) => {
+  const handleHandlePointerDown = (
+    e: React.PointerEvent,
+    arrowId: string,
+    part: 'start' | 'mid' | 'end'
+  ) => {
     if (mode !== 'arrow') return;
     e.stopPropagation();
     containerRef.current?.setPointerCapture(e.pointerId);
-    setEditingArrowId(arrowId);
+    setEditingArrow({ id: arrowId, part });
   };
 
   const handlePitchPointerMove = (e: React.PointerEvent) => {
@@ -333,12 +341,25 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
     const pt = getPointerPercent(e.clientX, e.clientY);
     if (!pt) return;
 
-    if (editingArrowId) {
+    if (editingArrow) {
       setArrows((prev) =>
         prev.map((a) => {
-          if (a.id !== editingArrowId) return a;
-          const nextCtrl = controlFromMidpoint(a.x1, a.y1, a.x2, a.y2, pt.x, pt.y);
-          return { ...a, cx: nextCtrl.cx, cy: nextCtrl.cy, curved: true };
+          if (a.id !== editingArrow.id) return a;
+          if (editingArrow.part === 'mid') {
+            const nextCtrl = controlFromMidpoint(a.x1, a.y1, a.x2, a.y2, pt.x, pt.y);
+            return { ...a, cx: nextCtrl.cx, cy: nextCtrl.cy, curved: true };
+          }
+          if (editingArrow.part === 'start') {
+            const dist = Math.hypot((a.x2 - pt.x) * 3, (a.y2 - pt.y) * 4);
+            if (dist < 10) return a;
+            const nextCtrl = scaleCurveControlForEndpoints(a, pt.x, pt.y, a.x2, a.y2);
+            return { ...a, x1: pt.x, y1: pt.y, cx: nextCtrl.cx, cy: nextCtrl.cy };
+          }
+          // editingArrow.part === 'end'
+          const dist = Math.hypot((pt.x - a.x1) * 3, (pt.y - a.y1) * 4);
+          if (dist < 10) return a;
+          const nextCtrl = scaleCurveControlForEndpoints(a, a.x1, a.y1, pt.x, pt.y);
+          return { ...a, x2: pt.x, y2: pt.y, cx: nextCtrl.cx, cy: nextCtrl.cy };
         })
       );
       return;
@@ -356,8 +377,8 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
 
   const handlePitchPointerUp = () => {
     if (mode !== 'arrow') return;
-    if (editingArrowId) {
-      setEditingArrowId(null);
+    if (editingArrow) {
+      setEditingArrow(null);
       return;
     }
     if (draftArrow) {
@@ -382,7 +403,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
     );
     setArrows([]);
     setDraftArrow(null);
-    setEditingArrowId(null);
+    setEditingArrow(null);
     showFeedback('포메이션과 화살표를 초기화했습니다.');
   };
 
@@ -724,8 +745,8 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
                   );
                 })}
               </div>
-              <span className="text-[11px] text-slate-500 whitespace-nowrap">
-                드래그로 그리기 · 점 끌어 휘기
+              <span className="text-[10.5px] sm:text-[11px] text-slate-500 whitespace-nowrap">
+                양끝 끌어 연장 · 가운데 휘기
               </span>
             </div>
           </div>
@@ -825,33 +846,77 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
           );
         })}
 
-        {/* 화살표 곡률 조절 핸들 레이어 (화살표 모드에서만 표시, 선수 마커 위) */}
+        {/* 화살표 조절 핸들 레이어 (양끝 연장 + 가운데 곡률, 화살표 모드에서만 표시) */}
         {mode === 'arrow' && arrows.length > 0 && (
           <svg
             viewBox={`0 0 ${SVG_W} ${SVG_H}`}
             className="absolute inset-0 w-full h-full pointer-events-none z-[25]"
           >
             {arrows.map((arrow) => {
+              const strokeColor = arrow.color === '#ffffff' ? '#073763' : arrow.color;
               const mid = getArrowMidpointOnCurve(arrow);
-              const mx = (mid.x / 100) * SVG_W;
-              const my = (mid.y / 100) * SVG_H;
-              const isEditing = editingArrowId === arrow.id;
+              const sX = (arrow.x1 / 100) * SVG_W;
+              const sY = (arrow.y1 / 100) * SVG_H;
+              const mX = (mid.x / 100) * SVG_W;
+              const mY = (mid.y / 100) * SVG_H;
+              const eX = (arrow.x2 / 100) * SVG_W;
+              const eY = (arrow.y2 / 100) * SVG_H;
+              const isEditingStart = editingArrow?.id === arrow.id && editingArrow.part === 'start';
+              const isEditingMid = editingArrow?.id === arrow.id && editingArrow.part === 'mid';
+              const isEditingEnd = editingArrow?.id === arrow.id && editingArrow.part === 'end';
+
               return (
-                <g
-                  key={`handle_${arrow.id}`}
-                  className="pointer-events-auto cursor-grab active:cursor-grabbing"
-                  onPointerDown={(e) => handleHandlePointerDown(e, arrow.id)}
-                >
-                  <circle cx={mx} cy={my} r={12} fill="transparent" />
-                  <circle
-                    cx={mx}
-                    cy={my}
-                    r={isEditing ? 6.5 : 5}
-                    fill="#ffffff"
-                    stroke={arrow.color === '#ffffff' ? '#073763' : arrow.color}
-                    strokeWidth={2.2}
-                    opacity={isEditing ? 1 : 0.9}
-                  />
+                <g key={`handles_${arrow.id}`}>
+                  {/* 시작점 연장 핸들 */}
+                  <g
+                    className="pointer-events-auto cursor-grab active:cursor-grabbing"
+                    onPointerDown={(e) => handleHandlePointerDown(e, arrow.id, 'start')}
+                  >
+                    <circle cx={sX} cy={sY} r={11} fill="transparent" />
+                    <circle
+                      cx={sX}
+                      cy={sY}
+                      r={isEditingStart ? 5.6 : 4}
+                      fill="#ffffff"
+                      stroke={strokeColor}
+                      strokeWidth={2}
+                      opacity={isEditingStart ? 1 : 0.85}
+                    />
+                  </g>
+
+                  {/* 끝점(화살촉) 연장 핸들 */}
+                  <g
+                    className="pointer-events-auto cursor-grab active:cursor-grabbing"
+                    onPointerDown={(e) => handleHandlePointerDown(e, arrow.id, 'end')}
+                  >
+                    <circle cx={eX} cy={eY} r={11} fill="transparent" />
+                    <circle
+                      cx={eX}
+                      cy={eY}
+                      r={isEditingEnd ? 5.6 : 4}
+                      fill="#ffffff"
+                      stroke={strokeColor}
+                      strokeWidth={2}
+                      opacity={isEditingEnd ? 1 : 0.85}
+                    />
+                  </g>
+
+                  {/* 가운데 곡률 조절 핸들 */}
+                  <g
+                    className="pointer-events-auto cursor-grab active:cursor-grabbing"
+                    onPointerDown={(e) => handleHandlePointerDown(e, arrow.id, 'mid')}
+                  >
+                    <circle cx={mX} cy={mY} r={12} fill="transparent" />
+                    <circle
+                      cx={mX}
+                      cy={mY}
+                      r={isEditingMid ? 6.5 : 5}
+                      fill="#ffffff"
+                      stroke={strokeColor}
+                      strokeWidth={2.2}
+                      opacity={isEditingMid ? 1 : 0.92}
+                    />
+                  </g>
                 </g>
               );
             })}
