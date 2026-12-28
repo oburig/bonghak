@@ -1,9 +1,31 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { FORMATIONS } from '../constants';
 import { FormationType, Member } from '../types';
-import { RefreshCcw, X, Users } from 'lucide-react';
+import {
+  RefreshCcw,
+  X,
+  Users,
+  Share2,
+  Download,
+  Move,
+  Pencil,
+  Undo2,
+  Trash2,
+  Loader2,
+  Check,
+} from 'lucide-react';
 import { MemberSelector } from './MemberSelector';
 import { MemberAvatar } from './MemberAvatar';
+import {
+  ARROW_COLORS,
+  TacticalArrow,
+  clampPercent,
+  computeAutoCurveControl,
+  controlFromMidpoint,
+  getArrowHeadGeometry,
+  getArrowMidpointOnCurve,
+  renderTacticsBoardToBlob,
+} from '../utils/tacticsCanvas';
 
 interface Props {
   members: Member[];
@@ -16,11 +38,17 @@ interface PlayerPosition {
   assignedMemberId?: string;
 }
 
+type BoardMode = 'move' | 'arrow';
+type ArrowStyle = 'solid' | 'dashed';
+
 const FORMATION_OPTIONS: FormationType[] = [
   FormationType.F442,
   FormationType.F433,
   FormationType.F352,
 ];
+
+const SVG_W = 300;
+const SVG_H = 400;
 
 const parseFormationInput = (raw: string): { label: string; lines: number[] } | null => {
   const cleaned = raw.trim().replace(/\s+/g, '');
@@ -89,7 +117,6 @@ const getFormationCoords = (formationLabel: string): { x: number; y: number }[] 
     xPositions.forEach((x, idx) => {
       const isEdge = count >= 3 && (idx === 0 || idx === count - 1);
       let y = baseY;
-      // 측면 풀백/윙백/윙어에 자연스러운 전진·처짐 곡선 적용
       if (isEdge && isBackLine && count >= 4) {
         y = baseY - (count >= 5 ? 4 : 2);
       } else if (isEdge && isFrontLine && count === 3) {
@@ -100,6 +127,43 @@ const getFormationCoords = (formationLabel: string): { x: number; y: number }[] 
   });
 
   return coords;
+};
+
+const renderSvgArrow = (arrow: TacticalArrow, key: string, isDraft = false) => {
+  const x1 = (arrow.x1 / 100) * SVG_W;
+  const y1 = (arrow.y1 / 100) * SVG_H;
+  const cx = (arrow.cx / 100) * SVG_W;
+  const cy = (arrow.cy / 100) * SVG_H;
+  const x2 = (arrow.x2 / 100) * SVG_W;
+  const y2 = (arrow.y2 / 100) * SVG_H;
+
+  const head = getArrowHeadGeometry(x1, y1, cx, cy, x2, y2, 10.5, 8.2);
+  const pathD = `M ${x1} ${y1} Q ${cx} ${cy} ${head.lineEndX} ${head.lineEndY}`;
+  const shadowPathD = `M ${x1} ${y1 + 1} Q ${cx} ${cy + 1} ${head.lineEndX} ${head.lineEndY + 1}`;
+  const headPoints = `${head.tipX},${head.tipY} ${head.leftX},${head.leftY} ${head.rightX},${head.rightY}`;
+
+  return (
+    <g key={key} opacity={isDraft ? 0.9 : 1}>
+      <path
+        d={shadowPathD}
+        fill="none"
+        stroke="rgba(0,0,0,0.28)"
+        strokeWidth={3.6}
+        strokeLinecap="round"
+        strokeDasharray={arrow.style === 'dashed' ? '6.5 5' : undefined}
+      />
+      <path
+        d={pathD}
+        fill="none"
+        stroke={arrow.color}
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        strokeDasharray={arrow.style === 'dashed' ? '6.5 5' : undefined}
+      />
+      <polygon points={headPoints} fill={arrow.color} />
+      <circle cx={x1} cy={y1} r={2.2} fill={arrow.color} />
+    </g>
+  );
 };
 
 export const TacticsBoard: React.FC<Props> = ({ members }) => {
@@ -130,8 +194,22 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [showMemberPicker, setShowMemberPicker] = useState<number | null>(null);
 
+  // 전술 모드 및 화살표 상태
+  const [mode, setMode] = useState<BoardMode>('move');
+  const [arrows, setArrows] = useState<TacticalArrow[]>([]);
+  const [arrowColor, setArrowColor] = useState<string>(ARROW_COLORS[0].hex);
+  const [arrowStyle, setArrowStyle] = useState<ArrowStyle>('solid');
+  const [arrowCurved, setArrowCurved] = useState<boolean>(true);
+  const [draftArrow, setDraftArrow] = useState<TacticalArrow | null>(null);
+  const [editingArrowId, setEditingArrowId] = useState<string | null>(null);
+
+  // 이미지 공유/저장 상태
+  const [isExporting, setIsExporting] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const dragStartPos = useRef({ x: 0, y: 0, time: 0 });
+  const feedbackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const base = getFormationCoords(formation);
@@ -150,6 +228,28 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
     }
   }, [formation]);
 
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
+
+  const showFeedback = (text: string, tone: 'ok' | 'err' = 'ok') => {
+    setFeedback({ text, tone });
+    if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = window.setTimeout(() => setFeedback(null), 2600);
+  };
+
+  const getPointerPercent = (clientX: number, clientY: number) => {
+    if (!containerRef.current) return null;
+    const rect = containerRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: clampPercent(((clientX - rect.left) / rect.width) * 100, 3, 97),
+      y: clampPercent(((clientY - rect.top) / rect.height) * 100, 3, 97),
+    };
+  };
+
   const handleApplyCustomFormation = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const parsed = parseFormationInput(customInput);
@@ -162,33 +262,34 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
     setCustomInput(parsed.label);
   };
 
-  const handlePointerDown = (e: React.PointerEvent, id: number) => {
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  // 선수 이동 핸들러
+  const handlePlayerPointerDown = (e: React.PointerEvent, id: number) => {
+    if (mode !== 'move') return;
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     dragStartPos.current = { x: e.clientX, y: e.clientY, time: Date.now() };
     setDraggingId(id);
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (draggingId === null || !containerRef.current) return;
-    const container = containerRef.current.getBoundingClientRect();
+  const handlePlayerPointerMove = (e: React.PointerEvent) => {
+    if (mode !== 'move' || draggingId === null || !containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
     const dist = Math.hypot(
       e.clientX - dragStartPos.current.x,
       e.clientY - dragStartPos.current.y
     );
 
     if (dist > 5) {
-      let x = ((e.clientX - container.left) / container.width) * 100;
-      let y = ((e.clientY - container.top) / container.height) * 100;
-      x = Math.max(7, Math.min(93, x));
-      y = Math.max(7, Math.min(93, y));
+      const x = clampPercent(((e.clientX - rect.left) / rect.width) * 100, 7, 93);
+      const y = clampPercent(((e.clientY - rect.top) / rect.height) * 100, 7, 93);
       setPlayerPositions((prev) =>
         prev.map((p) => (p.id === draggingId ? { ...p, x, y } : p))
       );
     }
   };
 
-  const handlePointerUp = (e: React.PointerEvent, id: number) => {
-    if (draggingId === null) return;
+  const handlePlayerPointerUp = (e: React.PointerEvent, id: number) => {
+    if (mode !== 'move' || draggingId === null) return;
     const duration = Date.now() - dragStartPos.current.time;
     const dist = Math.hypot(
       e.clientX - dragStartPos.current.x,
@@ -198,6 +299,75 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
       setShowMemberPicker(id);
     }
     setDraggingId(null);
+  };
+
+  // 화살표 그리기 & 곡선 핸들 드래그 핸들러
+  const handlePitchPointerDown = (e: React.PointerEvent) => {
+    if (mode !== 'arrow') return;
+    const pt = getPointerPercent(e.clientX, e.clientY);
+    if (!pt) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setDraftArrow({
+      id: `arrow_${Date.now()}`,
+      x1: pt.x,
+      y1: pt.y,
+      x2: pt.x,
+      y2: pt.y,
+      cx: pt.x,
+      cy: pt.y,
+      color: arrowColor,
+      style: arrowStyle,
+      curved: arrowCurved,
+    });
+  };
+
+  const handleHandlePointerDown = (e: React.PointerEvent, arrowId: string) => {
+    if (mode !== 'arrow') return;
+    e.stopPropagation();
+    containerRef.current?.setPointerCapture(e.pointerId);
+    setEditingArrowId(arrowId);
+  };
+
+  const handlePitchPointerMove = (e: React.PointerEvent) => {
+    if (mode !== 'arrow') return;
+    const pt = getPointerPercent(e.clientX, e.clientY);
+    if (!pt) return;
+
+    if (editingArrowId) {
+      setArrows((prev) =>
+        prev.map((a) => {
+          if (a.id !== editingArrowId) return a;
+          const nextCtrl = controlFromMidpoint(a.x1, a.y1, a.x2, a.y2, pt.x, pt.y);
+          return { ...a, cx: nextCtrl.cx, cy: nextCtrl.cy, curved: true };
+        })
+      );
+      return;
+    }
+
+    if (draftArrow) {
+      const nextCtrl = draftArrow.curved
+        ? computeAutoCurveControl(draftArrow.x1, draftArrow.y1, pt.x, pt.y)
+        : { cx: (draftArrow.x1 + pt.x) / 2, cy: (draftArrow.y1 + pt.y) / 2 };
+      setDraftArrow((prev) =>
+        prev ? { ...prev, x2: pt.x, y2: pt.y, cx: nextCtrl.cx, cy: nextCtrl.cy } : null
+      );
+    }
+  };
+
+  const handlePitchPointerUp = () => {
+    if (mode !== 'arrow') return;
+    if (editingArrowId) {
+      setEditingArrowId(null);
+      return;
+    }
+    if (draftArrow) {
+      const dx = (draftArrow.x2 - draftArrow.x1) * 3;
+      const dy = (draftArrow.y2 - draftArrow.y1) * 4;
+      if (Math.hypot(dx, dy) >= 14) {
+        setArrows((prev) => [...prev, draftArrow]);
+      }
+      setDraftArrow(null);
+    }
   };
 
   const handleReset = () => {
@@ -210,6 +380,10 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         assignedMemberId: undefined,
       }))
     );
+    setArrows([]);
+    setDraftArrow(null);
+    setEditingArrowId(null);
+    showFeedback('포메이션과 화살표를 초기화했습니다.');
   };
 
   const assignMember = (memberId: string) => {
@@ -222,31 +396,148 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
     setShowMemberPicker(null);
   };
 
+  const buildImageFile = async (): Promise<{ blob: Blob; file: File; filename: string }> => {
+    const blob = await renderTacticsBoardToBlob({
+      formation,
+      players: playerPositions.map((p) => ({
+        id: p.id,
+        x: p.x,
+        y: p.y,
+        assignedMember: members.find((m) => m.id === p.assignedMemberId),
+      })),
+      arrows,
+    });
+    const safeFormation = formation.replace(/[^0-9-]/g, '') || 'tactics';
+    const filename = `bonghak_tactics_${safeFormation}.png`;
+    const file = new File([blob], filename, { type: 'image/png' });
+    return { blob, file, filename };
+  };
+
+  const triggerDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleShareImage = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      const { blob, file, filename } = await buildImageFile();
+      const canShareFiles =
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] });
+
+      if (canShareFiles) {
+        await navigator.share({
+          files: [file],
+          title: `F.C BongHak 전술 보드 (${formation})`,
+        });
+        showFeedback('전술 보드 이미지를 공유했습니다.');
+      } else {
+        triggerDownload(blob, filename);
+        showFeedback('이미지로 저장했습니다. 카톡 등에서 첨부해 공유하세요.');
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        return;
+      }
+      showFeedback('이미지 생성에 실패했습니다. 다시 시도해 주세요.', 'err');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDownloadImage = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      const { blob, filename } = await buildImageFile();
+      triggerDownload(blob, filename);
+      showFeedback('전술 보드 이미지를 저장했습니다.');
+    } catch {
+      showFeedback('이미지 저장에 실패했습니다. 다시 시도해 주세요.', 'err');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const assignedCount = playerPositions.filter((p) => p.assignedMemberId).length;
   const isCustomActive = !FORMATION_OPTIONS.includes(formation as FormationType);
 
   return (
-    <div className="flex flex-col gap-3.5 p-4 sm:p-5 bg-white rounded-2xl border border-slate-200 h-full">
-      <div className="flex items-start justify-between gap-3">
+    <div className="flex flex-col gap-3 p-4 sm:p-5 bg-white rounded-2xl border border-slate-200 h-full">
+      {/* 상단 제목 & 공유/저장/초기화 버튼 */}
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-bold text-[#073763] tracking-tight">
             전술 보드
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            <span className="font-bold text-[#073763]">{formation}</span> · {assignedCount}/11명 배정 · 탭 배정 / 드래그 이동
+            <span className="font-bold text-[#073763]">{formation}</span> · {assignedCount}/11명
+            {arrows.length > 0 ? ` · 화살표 ${arrows.length}` : ''}
           </p>
         </div>
-        <button
-          onClick={handleReset}
-          aria-label="포메이션 초기화"
-          title="배정 및 위치 초기화"
-          className="min-w-[38px] min-h-[38px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 active:scale-95 transition-all flex items-center justify-center shrink-0"
-        >
-          <RefreshCcw className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleShareImage}
+            disabled={isExporting}
+            aria-label="전술 보드 이미지 공유"
+            title="경기장 영역 이미지 공유"
+            className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-[#073763] hover:bg-[#0a4a84] disabled:opacity-60 text-white text-xs font-bold active:scale-95 transition-all flex items-center gap-1 whitespace-nowrap"
+          >
+            {isExporting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Share2 className="w-3.5 h-3.5" />
+            )}
+            <span>공유</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadImage}
+            disabled={isExporting}
+            aria-label="전술 보드 이미지 저장"
+            title="PNG 이미지로 저장"
+            className="min-w-[36px] min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-60 text-slate-600 active:scale-95 transition-all flex items-center justify-center"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            aria-label="포메이션 초기화"
+            title="배정·위치·화살표 초기화"
+            className="min-w-[36px] min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 active:scale-95 transition-all flex items-center justify-center"
+          >
+            <RefreshCcw className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
-      {/* 포메이션 빠른 선택 탭 */}
+      {feedback && (
+        <div
+          role="status"
+          className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 ${
+            feedback.tone === 'ok'
+              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              : 'bg-red-50 text-red-700 border border-red-200'
+          }`}
+        >
+          {feedback.tone === 'ok' && <Check className="w-3.5 h-3.5 shrink-0" />}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* 포메이션 빠른 선택 탭 + 직접 입력 */}
       <div className="space-y-2">
         <div className={`grid gap-1 p-1 bg-slate-100 rounded-xl tabular-nums ${isCustomActive ? 'grid-cols-4' : 'grid-cols-3'}`}>
           {FORMATION_OPTIONS.map((opt) => (
@@ -257,7 +548,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
                 setFormation(opt);
                 setCustomError(null);
               }}
-              className={`min-h-[38px] rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`min-h-[36px] rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                 formation === opt
                   ? 'bg-[#073763] text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -270,14 +561,13 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
             <button
               type="button"
               onClick={() => setCustomError(null)}
-              className="min-h-[38px] rounded-lg text-xs font-bold bg-[#073763] text-white shadow-sm whitespace-nowrap"
+              className="min-h-[36px] rounded-lg text-xs font-bold bg-[#073763] text-white shadow-sm whitespace-nowrap"
             >
               {formation}
             </button>
           )}
         </div>
 
-        {/* 직접 전술대형 입력 */}
         <form onSubmit={handleApplyCustomFormation} className="flex items-center gap-2">
           <input
             type="text"
@@ -291,11 +581,11 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
             }}
             placeholder="직접 입력 (예: 4231, 3-4-2-1)"
             aria-label="전술 대형 직접 입력"
-            className="flex-1 min-w-0 min-h-[38px] px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder:text-slate-400 placeholder:font-medium outline-none focus:ring-2 focus:ring-[#073763]/20 focus:border-[#073763] tabular-nums"
+            className="flex-1 min-w-0 min-h-[36px] px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder:text-slate-400 placeholder:font-medium outline-none focus:ring-2 focus:ring-[#073763]/20 focus:border-[#073763] tabular-nums"
           />
           <button
             type="submit"
-            className="min-h-[38px] px-4 rounded-xl bg-[#073763] hover:bg-[#0a4a84] active:scale-[0.98] text-white text-xs font-bold whitespace-nowrap shrink-0 transition-all"
+            className="min-h-[36px] px-4 rounded-xl bg-[#073763] hover:bg-[#0a4a84] active:scale-[0.98] text-white text-xs font-bold whitespace-nowrap shrink-0 transition-all"
           >
             적용
           </button>
@@ -305,10 +595,153 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         )}
       </div>
 
+      {/* 모드 전환 & 화살표 도구 바 */}
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setMode('move')}
+            className={`min-h-[36px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              mode === 'move'
+                ? 'bg-white text-[#073763] shadow-sm'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Move className="w-3.5 h-3.5" />
+            <span>선수 이동 · 배정</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('arrow')}
+            className={`min-h-[36px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              mode === 'arrow'
+                ? 'bg-white text-[#073763] shadow-sm'
+                : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>화살표 그리기</span>
+          </button>
+        </div>
+
+        {mode === 'arrow' && (
+          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* 실선/점선 */}
+              <div className="flex items-center gap-1 p-0.5 bg-white border border-slate-200 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setArrowStyle('solid')}
+                  className={`min-h-[30px] px-2.5 rounded-md text-[11px] font-bold transition-colors ${
+                    arrowStyle === 'solid'
+                      ? 'bg-[#073763] text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  실선
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArrowStyle('dashed')}
+                  className={`min-h-[30px] px-2.5 rounded-md text-[11px] font-bold transition-colors ${
+                    arrowStyle === 'dashed'
+                      ? 'bg-[#073763] text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  점선
+                </button>
+              </div>
+
+              {/* 직선/곡선 */}
+              <div className="flex items-center gap-1 p-0.5 bg-white border border-slate-200 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setArrowCurved(false)}
+                  className={`min-h-[30px] px-2.5 rounded-md text-[11px] font-bold transition-colors ${
+                    !arrowCurved
+                      ? 'bg-[#073763] text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  직선
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArrowCurved(true)}
+                  className={`min-h-[30px] px-2.5 rounded-md text-[11px] font-bold transition-colors ${
+                    arrowCurved
+                      ? 'bg-[#073763] text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  곡선
+                </button>
+              </div>
+
+              {/* 되돌리기 / 전체 지우기 */}
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setArrows((prev) => prev.slice(0, -1))}
+                  disabled={arrows.length === 0}
+                  aria-label="마지막 화살표 되돌리기"
+                  title="되돌리기"
+                  className="min-w-[30px] min-h-[30px] px-2 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 flex items-center justify-center"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArrows([])}
+                  disabled={arrows.length === 0}
+                  aria-label="화살표 전체 삭제"
+                  title="화살표 전체 지우기"
+                  className="min-w-[30px] min-h-[30px] px-2 rounded-lg bg-white border border-slate-200 text-red-600 hover:bg-red-50 disabled:opacity-40 flex items-center justify-center"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* 색상 선택 & 조작 안내 */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {ARROW_COLORS.map((c) => {
+                  const selected = arrowColor === c.hex;
+                  return (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      onClick={() => setArrowColor(c.hex)}
+                      aria-label={`${c.label} 화살표`}
+                      title={c.label}
+                      className={`w-6 h-6 rounded-full border transition-transform ${
+                        c.hex === '#ffffff' ? 'border-slate-300' : 'border-black/15'
+                      } ${selected ? 'ring-2 ring-[#073763] ring-offset-1 scale-110' : 'hover:scale-105'}`}
+                      style={{ backgroundColor: c.hex }}
+                    />
+                  );
+                })}
+              </div>
+              <span className="text-[11px] text-slate-500 whitespace-nowrap">
+                드래그로 그리기 · 점 끌어 휘기
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* 실제 잔디 스트라이프 피치 */}
       <div
         ref={containerRef}
-        className="relative w-full max-w-[440px] mx-auto aspect-[3/4] soccer-field rounded-2xl border-2 border-[#166035] overflow-hidden touch-none select-none"
+        onPointerDown={handlePitchPointerDown}
+        onPointerMove={handlePitchPointerMove}
+        onPointerUp={handlePitchPointerUp}
+        onPointerCancel={handlePitchPointerUp}
+        className={`relative w-full max-w-[440px] mx-auto aspect-[3/4] soccer-field rounded-2xl border-2 border-[#166035] overflow-hidden touch-none select-none ${
+          mode === 'arrow' ? 'cursor-crosshair' : ''
+        }`}
       >
         {/* 터치라인 외곽 여백선 */}
         <div className="absolute inset-2.5 border border-white/55 pointer-events-none rounded-sm" />
@@ -328,6 +761,15 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 w-[24%] h-[6.5%] border-t-[1.5px] border-x-[1.5px] border-white/55 pointer-events-none" />
         <div className="absolute bottom-[11.5%] left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-white/75 rounded-full pointer-events-none" />
 
+        {/* 화살표 SVG 레이어 (선수 마커 아래) */}
+        <svg
+          viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+          className="absolute inset-0 w-full h-full pointer-events-none z-[5]"
+        >
+          {arrows.map((arrow) => renderSvgArrow(arrow, arrow.id))}
+          {draftArrow && renderSvgArrow(draftArrow, 'draft', true)}
+        </svg>
+
         {/* 선수 마커 */}
         {playerPositions.map((p) => {
           const assignedMember = members.find((m) => m.id === p.assignedMemberId);
@@ -337,12 +779,16 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
           return (
             <div
               key={p.id}
-              onPointerDown={(e) => handlePointerDown(e, p.id)}
-              onPointerMove={handlePointerMove}
-              onPointerUp={(e) => handlePointerUp(e, p.id)}
+              onPointerDown={(e) => handlePlayerPointerDown(e, p.id)}
+              onPointerMove={handlePlayerPointerMove}
+              onPointerUp={(e) => handlePlayerPointerUp(e, p.id)}
               className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-10 ${
-                draggingId === p.id ? 'scale-115 z-20' : 'hover:scale-105'
-              } transition-transform duration-150 cursor-pointer select-none`}
+                mode === 'arrow'
+                  ? 'pointer-events-none'
+                  : draggingId === p.id
+                  ? 'scale-115 z-20 cursor-grabbing'
+                  : 'hover:scale-105 cursor-pointer'
+              } transition-transform duration-150 select-none`}
               style={{ left: `${p.x}%`, top: `${p.y}%`, touchAction: 'none' }}
             >
               <div
@@ -378,6 +824,39 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
             </div>
           );
         })}
+
+        {/* 화살표 곡률 조절 핸들 레이어 (화살표 모드에서만 표시, 선수 마커 위) */}
+        {mode === 'arrow' && arrows.length > 0 && (
+          <svg
+            viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+            className="absolute inset-0 w-full h-full pointer-events-none z-[25]"
+          >
+            {arrows.map((arrow) => {
+              const mid = getArrowMidpointOnCurve(arrow);
+              const mx = (mid.x / 100) * SVG_W;
+              const my = (mid.y / 100) * SVG_H;
+              const isEditing = editingArrowId === arrow.id;
+              return (
+                <g
+                  key={`handle_${arrow.id}`}
+                  className="pointer-events-auto cursor-grab active:cursor-grabbing"
+                  onPointerDown={(e) => handleHandlePointerDown(e, arrow.id)}
+                >
+                  <circle cx={mx} cy={my} r={12} fill="transparent" />
+                  <circle
+                    cx={mx}
+                    cy={my}
+                    r={isEditing ? 6.5 : 5}
+                    fill="#ffffff"
+                    stroke={arrow.color === '#ffffff' ? '#073763' : arrow.color}
+                    strokeWidth={2.2}
+                    opacity={isEditing ? 1 : 0.9}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+        )}
       </div>
 
       {showMemberPicker !== null && (
