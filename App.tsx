@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { LayoutDashboard, Users, Trophy, PlayCircle, Shield, MessageCircle, Phone, Plus, Camera, Send, Edit2, Trash2, X, User, Hash, Calendar, RefreshCw, Loader2, Briefcase, WifiOff, Cloud, MapPin, Tag, AlertCircle, Info, Swords, Medal, Search, Filter, ChevronRight, Target, Award, Footprints, Image as ImageIcon, Lock, LogOut, CheckCircle2, FileText, CircleDot, Wallet } from 'lucide-react';
+import { LayoutDashboard, Users, Trophy, PlayCircle, Shield, MessageCircle, Phone, Plus, Camera, Send, Edit2, Trash2, X, User, Hash, Calendar, RefreshCw, Loader2, Briefcase, WifiOff, Cloud, MapPin, Tag, AlertCircle, Info, Swords, Medal, Search, Filter, ChevronRight, Target, Award, Footprints, Image as ImageIcon, Lock, LogOut, CheckCircle2, FileText, CircleDot, Wallet, ExternalLink } from 'lucide-react';
 import { Member, MemberStatus, MEMBER_STATUS_LABELS, Match, MatchRecord, Position, ClubRole, PersonalStats, AccountingTransaction, DuesPayment, AccountingSettings, PaymentMethod } from './types';
 import { INITIAL_MEMBERS } from './constants';
 import { TacticsBoard } from './components/TacticsBoard';
@@ -1659,6 +1659,53 @@ const App: React.FC = () => {
                   <Plus className="w-4 h-4 stroke-[2.5px]" />
                   <span>새 경기 기록하기</span>
                 </button>
+              </div>
+
+              {/* 클럽 공식 채널 바로가기 (네이버 밴드 · 유튜브) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <a
+                  href="https://www.band.us/band/2383933/post"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group bg-white rounded-2xl border border-slate-200 hover:border-[#00C73C]/55 hover:bg-[#00C73C]/[0.03] px-4 py-3.5 flex items-center gap-3.5 transition-all active:scale-[0.99]"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#00C73C] text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <span className="text-[22px] font-black leading-none -mt-0.5 select-none" aria-hidden="true">
+                      b
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-extrabold text-slate-900 group-hover:text-[#00992d] transition-colors truncate">
+                      네이버 밴드
+                    </div>
+                    <div className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                      공지 · 모임 · 사진첩 바로가기
+                    </div>
+                  </div>
+                  <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-[#00992d] transition-colors shrink-0" />
+                </a>
+
+                <a
+                  href="https://www.youtube.com/@하루를리드하는남자들"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group bg-white rounded-2xl border border-slate-200 hover:border-[#FF0000]/45 hover:bg-[#FF0000]/[0.03] px-4 py-3.5 flex items-center gap-3.5 transition-all active:scale-[0.99]"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#FF0000] text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <svg viewBox="0 0 24 24" className="w-5 h-5" aria-hidden="true" fill="currentColor">
+                      <path d="M9.5 7.2l8 4.8-8 4.8V7.2z" />
+                    </svg>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-extrabold text-slate-900 group-hover:text-[#cc0000] transition-colors truncate">
+                      유튜브 채널
+                    </div>
+                    <div className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                      하루를리드하는남자들
+                    </div>
+                  </div>
+                  <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-[#cc0000] transition-colors shrink-0" />
+                </a>
               </div>
             </div>
 
