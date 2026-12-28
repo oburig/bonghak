@@ -18,6 +18,7 @@ export interface CanvasPlayerMarker {
   x: number;
   y: number;
   assignedMember?: Member;
+  subNames?: string[];
 }
 
 export const ARROW_COLORS: { hex: string; label: string }[] = [
@@ -509,6 +510,31 @@ export const renderTacticsBoardToBlob = async (opts: {
     ctx.textBaseline = 'middle';
     ctx.fillText(labelText, mx, pillY + pillH / 2 + 1);
     ctx.restore();
+
+    // 교체 예정 선수 이름 배지 (이름만 간결하게 표시)
+    if (p.subNames && p.subNames.length > 0) {
+      const subText = p.subNames.join(' · ');
+      ctx.save();
+      ctx.font = `700 17px ${FONT_STACK}`;
+      const subTextW = ctx.measureText(subText).width;
+      const subPillW = Math.min(Math.max(subTextW + 18, 56), 220);
+      const subPillH = 24;
+      const subPillX = mx - subPillW / 2;
+      const subPillY = Math.min(pillY + pillH + 5, py + PITCH_H - subPillH - 6);
+
+      drawRoundedRect(ctx, subPillX, subPillY, subPillW, subPillH, 6);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde68a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(subText, mx, subPillY + subPillH / 2 + 0.5, subPillW - 10);
+      ctx.restore();
+    }
   });
 
   // 피치 클립 해제 & 테두리

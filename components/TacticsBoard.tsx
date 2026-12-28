@@ -37,6 +37,7 @@ interface PlayerPosition {
   x: number;
   y: number;
   assignedMemberId?: string;
+  subMemberIds?: string[];
 }
 
 type BoardMode = 'move' | 'arrow';
@@ -194,6 +195,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
   const [playerPositions, setPlayerPositions] = useState<PlayerPosition[]>([]);
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [showMemberPicker, setShowMemberPicker] = useState<number | null>(null);
+  const [pickerTab, setPickerTab] = useState<'starter' | 'sub'>('starter');
 
   // 전술 모드 및 화살표 상태
   const [mode, setMode] = useState<BoardMode>('move');
@@ -223,6 +225,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         x: pos.x,
         y: pos.y,
         assignedMemberId: prev[idx]?.assignedMemberId,
+        subMemberIds: prev[idx]?.subMemberIds,
       }))
     );
     try {
@@ -300,6 +303,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
       e.clientY - dragStartPos.current.y
     );
     if (dist < 10 && duration < 300) {
+      setPickerTab('starter');
       setShowMemberPicker(id);
     }
     setDraggingId(null);
@@ -399,6 +403,7 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         x: pos.x,
         y: pos.y,
         assignedMemberId: undefined,
+        subMemberIds: undefined,
       }))
     );
     setArrows([]);
@@ -410,11 +415,31 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
   const assignMember = (memberId: string) => {
     if (showMemberPicker === null) return;
     setPlayerPositions((prev) =>
-      prev.map((p) =>
-        p.id === showMemberPicker ? { ...p, assignedMemberId: memberId } : p
-      )
+      prev.map((p) => {
+        if (p.id !== showMemberPicker) return p;
+        return {
+          ...p,
+          assignedMemberId: memberId,
+          subMemberIds: (p.subMemberIds || []).filter((id) => id !== memberId),
+        };
+      })
     );
     setShowMemberPicker(null);
+  };
+
+  const toggleSubMember = (memberId: string) => {
+    if (showMemberPicker === null) return;
+    setPlayerPositions((prev) =>
+      prev.map((p) => {
+        if (p.id !== showMemberPicker) return p;
+        if (p.assignedMemberId === memberId) return p;
+        const current = p.subMemberIds || [];
+        const next = current.includes(memberId)
+          ? current.filter((id) => id !== memberId)
+          : [...current, memberId];
+        return { ...p, subMemberIds: next };
+      })
+    );
   };
 
   const buildImageFile = async (): Promise<{ blob: Blob; file: File; filename: string }> => {
@@ -425,6 +450,9 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         x: p.x,
         y: p.y,
         assignedMember: members.find((m) => m.id === p.assignedMemberId),
+        subNames: (p.subMemberIds || [])
+          .map((id) => members.find((m) => m.id === id)?.name)
+          .filter((name): name is string => Boolean(name)),
       })),
       arrows,
     });
@@ -794,6 +822,9 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         {/* 선수 마커 */}
         {playerPositions.map((p) => {
           const assignedMember = members.find((m) => m.id === p.assignedMemberId);
+          const subNames = (p.subMemberIds || [])
+            .map((id) => members.find((m) => m.id === id)?.name)
+            .filter((name): name is string => Boolean(name));
           const isGK = p.id === 0;
           const displayLabel = isGK ? 'GK' : p.id;
 
@@ -842,6 +873,11 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
               >
                 {assignedMember ? assignedMember.name : isGK ? '골키퍼' : '선택'}
               </div>
+              {subNames.length > 0 && (
+                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-[2px] px-1.5 py-[2.5px] rounded bg-slate-900/75 border border-white/25 text-amber-200 text-[9.5px] font-bold leading-none whitespace-nowrap shadow-sm max-w-[104px] truncate pointer-events-none">
+                  {subNames.join(' · ')}
+                </div>
+              )}
             </div>
           );
         })}
@@ -924,66 +960,138 @@ export const TacticsBoard: React.FC<Props> = ({ members }) => {
         )}
       </div>
 
-      {showMemberPicker !== null && (
-        <div className="fixed inset-0 bg-black/60 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm">
-          <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-md h-[82vh] sm:h-[75vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="sm:hidden w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3" />
-            <div className="p-4 sm:p-5 flex justify-between items-center border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-[#073763]" />
-                <h3 className="text-base sm:text-lg font-bold text-[#073763]">
-                  {showMemberPicker === 0 ? '골키퍼' : `${showMemberPicker}번 포지션`} 선수 배정
-                </h3>
+      {showMemberPicker !== null && (() => {
+        const activePos = playerPositions.find((p) => p.id === showMemberPicker);
+        const currentSubIds = activePos?.subMemberIds || [];
+        const currentSubMembers = currentSubIds
+          .map((id) => members.find((m) => m.id === id))
+          .filter((m): m is Member => Boolean(m));
+        const availableMembersForPicker =
+          pickerTab === 'sub'
+            ? members.filter((m) => m.id !== activePos?.assignedMemberId)
+            : members;
+
+        return (
+          <div className="fixed inset-0 bg-black/60 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-sm">
+            <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full sm:max-w-md h-[82vh] sm:h-[75vh] flex flex-col overflow-hidden shadow-2xl">
+              <div className="sm:hidden w-10 h-1.5 bg-slate-300 rounded-full mx-auto mt-3" />
+              <div className="p-4 sm:p-5 pb-3 flex justify-between items-center border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <Users className="w-5 h-5 text-[#073763]" />
+                  <h3 className="text-base sm:text-lg font-bold text-[#073763]">
+                    {showMemberPicker === 0 ? '골키퍼' : `${showMemberPicker}번 포지션`} 선수 배정
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setShowMemberPicker(null)}
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center bg-slate-100 rounded-full text-slate-500 hover:bg-slate-200 transition-colors"
+                  aria-label="닫기"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                onClick={() => setShowMemberPicker(null)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center bg-slate-100 rounded-full text-slate-500 hover:bg-slate-200 transition-colors"
-                aria-label="닫기"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-hidden">
-              <MemberSelector
-                members={members}
-                selectedIds={
-                  playerPositions.find((p) => p.id === showMemberPicker)
-                    ?.assignedMemberId
-                    ? [
-                        playerPositions.find((p) => p.id === showMemberPicker)!
-                          .assignedMemberId!,
-                      ]
-                    : []
-                }
-                onToggle={(id) => assignMember(id)}
-              />
-            </div>
-            <div className="p-4 bg-slate-50 border-t border-slate-100 flex gap-2">
-              <button
-                onClick={() => {
-                  setPlayerPositions((prev) =>
-                    prev.map((p) =>
-                      p.id === showMemberPicker
-                        ? { ...p, assignedMemberId: undefined }
-                        : p
-                    )
-                  );
-                  setShowMemberPicker(null);
-                }}
-                className="flex-1 min-h-[44px] py-2.5 bg-white text-red-600 border border-red-200 rounded-xl font-bold text-sm hover:bg-red-50 transition-colors"
-              >
-                배정 해제
-              </button>
-              <button
-                onClick={() => setShowMemberPicker(null)}
-                className="flex-1 min-h-[44px] py-2.5 bg-[#073763] text-white rounded-xl font-bold text-sm hover:bg-[#0a4a84] transition-colors"
-              >
-                닫기
-              </button>
+
+              {/* 선발 / 교체 예정 탭 */}
+              <div className="px-4 pt-3 pb-2 space-y-2 border-b border-slate-100 bg-slate-50/60">
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setPickerTab('starter')}
+                    className={`min-h-[36px] rounded-lg text-xs font-bold transition-all ${
+                      pickerTab === 'starter'
+                        ? 'bg-white text-[#073763] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    선발 선수
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPickerTab('sub')}
+                    className={`min-h-[36px] rounded-lg text-xs font-bold transition-all tabular-nums ${
+                      pickerTab === 'sub'
+                        ? 'bg-white text-[#073763] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    교체 예정{currentSubMembers.length > 0 ? ` (${currentSubMembers.length})` : ''}
+                  </button>
+                </div>
+
+                {pickerTab === 'sub' && (
+                  <div className="flex flex-wrap items-center gap-1.5 min-h-[26px]">
+                    {currentSubMembers.length > 0 ? (
+                      currentSubMembers.map((sm) => (
+                        <button
+                          key={sm.id}
+                          type="button"
+                          onClick={() => toggleSubMember(sm.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#073763] text-white text-[11px] font-bold hover:bg-[#0a4a84]"
+                        >
+                          <span>{sm.name}</span>
+                          <X className="w-3 h-3" />
+                        </button>
+                      ))
+                    ) : (
+                      <span className="text-[11px] text-slate-500">
+                        아래에서 교체 예정 선수를 선택하세요 (복수 선택 가능 · 이름만 표시)
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-hidden">
+                <MemberSelector
+                  members={availableMembersForPicker}
+                  selectedIds={
+                    pickerTab === 'starter'
+                      ? activePos?.assignedMemberId
+                        ? [activePos.assignedMemberId]
+                        : []
+                      : currentSubIds
+                  }
+                  onToggle={(id) =>
+                    pickerTab === 'starter' ? assignMember(id) : toggleSubMember(id)
+                  }
+                />
+              </div>
+
+              <div className="p-4 bg-slate-50 border-t border-slate-100 flex gap-2">
+                <button
+                  onClick={() => {
+                    if (pickerTab === 'starter') {
+                      setPlayerPositions((prev) =>
+                        prev.map((p) =>
+                          p.id === showMemberPicker
+                            ? { ...p, assignedMemberId: undefined }
+                            : p
+                        )
+                      );
+                      setShowMemberPicker(null);
+                    } else {
+                      setPlayerPositions((prev) =>
+                        prev.map((p) =>
+                          p.id === showMemberPicker ? { ...p, subMemberIds: [] } : p
+                        )
+                      );
+                    }
+                  }}
+                  className="flex-1 min-h-[44px] py-2.5 bg-white text-red-600 border border-red-200 rounded-xl font-bold text-sm hover:bg-red-50 transition-colors"
+                >
+                  {pickerTab === 'starter' ? '선발 해제' : '교체 해제'}
+                </button>
+                <button
+                  onClick={() => setShowMemberPicker(null)}
+                  className="flex-1 min-h-[44px] py-2.5 bg-[#073763] text-white rounded-xl font-bold text-sm hover:bg-[#0a4a84] transition-colors"
+                >
+                  {pickerTab === 'starter' ? '닫기' : '완료'}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
